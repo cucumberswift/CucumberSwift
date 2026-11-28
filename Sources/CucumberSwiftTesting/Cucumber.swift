@@ -372,12 +372,16 @@ public final class Cucumber {
         openFeature = run
         let startDate = Date()
         run.startDate = startDate
+        // As in XCTest, where the first step is the current one while the hooks run, an issue a hook records,
+        // such as a failed `#expect`, is at that step's line. A step of the Swift DSL is in a Swift file, so
+        // there it stays at the feature's line.
+        let firstStep = scenario.dslID == nil ? scenario.steps.first.map { Location(line: $0.line, column: $0.column) } : nil
         // The hooks get the feature, not the first scenario, and set the running location themselves.
         run.starting = Task { @MainActor [self] in
             if let open, open !== run { await finish(open) }
             // As with CucumberSwift, the hooks run before the observers hear the feature started.
             let record = IssueRecord()
-            run.startFailure = await runHooks(beforeFeatureHooks, with: run.feature, at: run.feature.location, in: run.feature.sourcePath, record: record)
+            run.startFailure = await runHooks(beforeFeatureHooks, with: run.feature, at: firstStep ?? run.feature.location, in: run.feature.sourcePath, record: record)
             run.startIssues = record.messages
             if run.startFailure != nil || !record.messages.isEmpty {
                 run.isFailed = true

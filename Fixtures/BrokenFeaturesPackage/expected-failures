@@ -11,9 +11,8 @@ error: -[CucumberSwift.CucumberTest testGherkin] : failed - File: Unsupported.fe
 # The Swift Testing runner: a failed `try #require`, at its line in the feature file. forbidden-output requires
 # that the runner doesn't record the error it throws as a second issue.
 ✘ Test "A requirement fails its step" recorded an issue with 1 argument testCase → 1 › When a requirement fails at Assertions.feature:4:5
-# Both runners: Scenario.state(_:) in a BeforeFeature hook fails the feature's first step with the same message.
-# XCTest fails the step that is current while the hook runs; Swift Testing records the issue at the feature's line,
-# in the first step's case. forbidden-output requires that neither runs the scenario's second step.
+# Both runners: Scenario.state(_:) in a BeforeFeature hook fails the feature's first step, with the same message at
+# that step's line. forbidden-output requires that neither runs the scenario's second step.
 Features/FeatureHooks.feature:4: error: -[Scenario state in a feature hook › A feature hook asks for scenario state 1 › Given a defined step] : failed - Scenario.state(_:) needs a running scenario: call it from a step or a scenario hook.
-✘ Test "A feature hook asks for scenario state" recorded an issue with 1 argument testCase → 1 › Given a defined step at FeatureHooks.feature:2:1
+✘ Test "A feature hook asks for scenario state" recorded an issue with 1 argument testCase → 1 › Given a defined step at FeatureHooks.feature:4:5
 ↳ Scenario.state(_:) needs a running scenario: call it from a step or a scenario hook.

@@ -232,8 +232,16 @@ extension CucumberTests {
         Cucumber.shared.reporters = [observer]
         var fromHooks = [Basket]()
         var fromStep: Basket?
-        BeforeFeature { _ in fromHooks.append(Scenario.state(Basket.init)) }
-        AfterFeature { _ in fromHooks.append(Scenario.state(Basket.init)) }
+        // Where the runner puts the issues each hook records.
+        var hookLines = [Int?]()
+        BeforeFeature { _ in
+            hookLines.append(RunningLocation.current?.location.line)
+            fromHooks.append(Scenario.state(Basket.init))
+        }
+        AfterFeature { _ in
+            hookLines.append(RunningLocation.current?.location.line)
+            fromHooks.append(Scenario.state(Basket.init))
+        }
         Given("a step") { [self] _, _ in
             ran.append("a step")
             fromStep = Scenario.state(Basket.init)
@@ -249,6 +257,9 @@ extension CucumberTests {
         } matching: { issue in
             issue.comments.contains { $0.rawValue.contains("Scenario.state(_:) needs a running scenario") }
         }
+        // The BeforeFeature hook's issue is at the first step's line, as in XCTest, where that step is current
+        // while the hook runs. The AfterFeature hook's is at the feature's line.
+        #expect(hookLines == [3, 1])
         #expect(fromHooks.count == 2)
         #expect(!fromHooks.contains { $0 === fromStep }, "A feature hook should not get the scenario's own value")
         #expect(ran == ["a step"])
