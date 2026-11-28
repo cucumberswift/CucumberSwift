@@ -15,6 +15,10 @@ Each target has the same three files:
   scenario. Each runner fails the feature's first step with the same message at that step's line, and
   skips the next one.
 
+Each target also has a `StepDefinitions.swift` with two step definitions whose regular expression doesn't
+compile, one in a `String` and one a Cucumber expression with anchors. Each runner fails at their lines there,
+with the same messages. (`CucumberSwiftLint` warns about the second.)
+
 `BrokenSwiftTestingTests` also has `Assertions.feature`: a step whose `try #require` fails. The runner must
 fail that step with one issue, and skip the next one.
 
