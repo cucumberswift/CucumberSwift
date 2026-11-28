@@ -47,7 +47,7 @@ extension StepDSL {
             expression = try NSRegularExpression(pattern: regex, options: .caseInsensitive)
         } catch {
             let message = "Invalid regular expression '\(regex)': \(Self.reason(for: regex) ?? error.localizedDescription)"
-            Cucumber.shared.invalidDefinitions.append(.init(message: message, file: "\(file)", line: line))
+            Cucumber.shared.recordInvalidDefinition(message, file: "\(file)", line: line)
             expression = nil
         }
         let match: @MainActor (String) -> (@MainActor (Step) async throws -> Void)? = { text in

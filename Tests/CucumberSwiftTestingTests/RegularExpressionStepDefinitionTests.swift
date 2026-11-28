@@ -35,10 +35,10 @@ extension CucumberTests {
     @Test func aPatternThatDoesNotCompileIsReportedAtItsLineAndMatchesNothing() async {
         // A string literal would bind to the Cucumber expression overload, as with CucumberSwift.
         let pattern = "(unclosed"
+        // Written in `setupSteps()`, which can run while Swift Testing discovers the tests, outside any test:
+        // nothing is recorded until the Gherkin test reports it.
         let line = #line + 1
-        Given(pattern) { _, _ in }
-        // Written outside any test, as `setupSteps()` runs while Swift Testing discovers them: nothing is
-        // recorded until the Gherkin test reports it.
+        whileLoadingStepDefinitions { Given(pattern) { _, _ in } }
         await withKnownIssue {
             Cucumber.shared.reportInvalidStepDefinitions()
         } matching: { issue in
@@ -55,7 +55,7 @@ extension CucumberTests {
 
     @Test func anExpressionThatIsAnInvalidRegularExpressionIsReportedAtItsLineAndMatchesNothing() async {
         let line = #line + 1
-        Given("^(unclosed$") { _, _ in }
+        whileLoadingStepDefinitions { Given("^(unclosed$") { _, _ in } }
         await withKnownIssue {
             Cucumber.shared.reportInvalidStepDefinitions()
         } matching: { issue in
@@ -71,10 +71,35 @@ extension CucumberTests {
         }
     }
 
+    @available(*, deprecated)
+    @Test func aStepDefinitionWrittenInAStepFailsThatStepAtItsLine() async {
+        let pattern = "(unclosed"
+        let stringLine = #line + 3
+        let expressionLine = #line + 3
+        Given("I write step definitions") { _, _ in
+            Given(pattern) { _, _ in }
+            When("^(unclosed$") { _, _ in }
+        }
+        await withKnownIssue {
+            await Cucumber.shared.run(scenario([step(.given, "I write step definitions", line: 3)]))
+        } matching: { issue in
+            issue.sourceLocation?.line == stringLine || issue.sourceLocation?.line == expressionLine
+        }
+        // Reported in the step, so the Gherkin test doesn't report them again.
+        #expect(Cucumber.shared.invalidDefinitions.isEmpty)
+    }
+
     @Test func validStepDefinitionsReportNothing() {
         Given("^I have (\\d+) cukes$") { _, _ in }
         Given("I have {int} apples") { _, _ in }
         Cucumber.shared.reportInvalidStepDefinitions()
         #expect(Cucumber.shared.invalidDefinitions.isEmpty)
+    }
+
+    /// Runs `body` as `setupSteps()` runs.
+    private func whileLoadingStepDefinitions(_ body: () -> Void) {
+        Cucumber.shared.isLoadingStepDefinitions = true
+        defer { Cucumber.shared.isLoadingStepDefinitions = false }
+        body()
     }
 }
