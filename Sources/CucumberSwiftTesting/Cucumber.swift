@@ -464,18 +464,7 @@ public final class Cucumber {
         var failure = await runHooks(beforeStepHooks, with: step, at: step.location, in: file, step: ran, record: beforeRecord)
         var skipReason: String?
         if failure == nil {
-            do {
-                try await RunningLocation.$current.withValue(.init(location: location, step: ran, record: record, scenario: step.scenario)) {
-                    try await runWithTimeout(record: record, continuesAfterFailure: dslStep?.continuesAfterFailure) { try await body(step) }
-                }
-            } catch let error where Self.skipReason(of: error) != nil {
-                // A step that throws `XCTSkip` or calls `Test.cancel` skips the rest of its scenario, as
-                // `XCTSkip` does in CucumberSwift, and doesn't fail.
-                skipReason = Self.skipReason(of: error)
-            } catch {
-                if !Self.isAlreadyRecorded(error) { Issue.record(error, Comment(rawValue: ran), sourceLocation: location) }
-                failure = Self.describe(error)
-            }
+            (failure, skipReason) = await runBody(body, of: step, at: location, step: ran, record: record, dslStep: dslStep)
         }
         // The step's result goes to the observers before its AfterStep hooks run, as in XCTest: a failure in
         // those fails the scenario and its feature, and skips the later steps, but the step was reported.
@@ -514,6 +503,28 @@ extension Cucumber {
         guard String(reflecting: type(of: error)) == "Testing.SkipInfo" else { return nil }
         let comment = Mirror(reflecting: error).children.first { $0.label == "comment" }?.value as? Comment
         return comment?.rawValue ?? "Skipped"
+    }
+
+    /// Runs a step's body. Returns why it failed, if it threw, or why it skipped its scenario.
+    private func runBody(_ body: @escaping @MainActor (Step) async throws -> Void,
+                         of step: Step,
+                         at location: SourceLocation,
+                         step ran: String,
+                         record: IssueRecord,
+                         dslStep: DSLStep?) async -> (failure: String?, skipReason: String?) {
+        do {
+            try await RunningLocation.$current.withValue(.init(location: location, step: ran, record: record, scenario: step.scenario)) {
+                try await runWithTimeout(record: record, continuesAfterFailure: dslStep?.continuesAfterFailure) { try await body(step) }
+            }
+        } catch let error where Self.skipReason(of: error) != nil {
+            // A step that throws `XCTSkip` or calls `Test.cancel` skips the rest of its scenario, as
+            // `XCTSkip` does in CucumberSwift, and doesn't fail.
+            return (nil, Self.skipReason(of: error))
+        } catch {
+            if !Self.isAlreadyRecorded(error) { Issue.record(error, Comment(rawValue: ran), sourceLocation: location) }
+            return (Self.describe(error), nil)
+        }
+        return (nil, nil)
     }
 
     /// Reports the running test case as skipped, with the reason. A step's `Test.cancel` has already
