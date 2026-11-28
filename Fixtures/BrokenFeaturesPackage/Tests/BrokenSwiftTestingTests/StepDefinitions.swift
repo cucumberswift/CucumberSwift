@@ -16,4 +16,6 @@ extension Cucumber: @retroactive StepImplementation {
 }
 
 /// A value a scenario keeps with `Scenario.state(_:)`.
-final class Basket {}
+final class Basket {
+    var cukes = 0
+}
