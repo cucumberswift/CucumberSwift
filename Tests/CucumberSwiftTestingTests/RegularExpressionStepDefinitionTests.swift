@@ -73,19 +73,30 @@ extension CucumberTests {
 
     @available(*, deprecated)
     @Test func aStepDefinitionWrittenInAStepFailsThatStepAtItsLine() async {
+        // The Gherkin test has already reported, with nothing to report.
+        Cucumber.shared.reportInvalidStepDefinitions()
         let pattern = "(unclosed"
-        let stringLine = #line + 3
-        let expressionLine = #line + 3
-        Given("I write step definitions") { _, _ in
+        let stringLine = #line + 2
+        Given("I write a regular expression") { _, _ in
             Given(pattern) { _, _ in }
+        }
+        let expressionLine = #line + 2
+        Given("I write a Cucumber expression") { _, _ in
             When("^(unclosed$") { _, _ in }
         }
         await withKnownIssue {
-            await Cucumber.shared.run(scenario([step(.given, "I write step definitions", line: 3)]))
+            await Cucumber.shared.run(scenario([step(.given, "I write a regular expression", line: 3)]))
         } matching: { issue in
-            issue.sourceLocation?.line == stringLine || issue.sourceLocation?.line == expressionLine
+            issue.sourceLocation?.line == stringLine
+                && issue.comments.contains { $0.rawValue == "Invalid regular expression '(unclosed': expected ')'" }
         }
-        // Reported in the step, so the Gherkin test doesn't report them again.
+        await withKnownIssue {
+            await Cucumber.shared.run(scenario([step(.given, "I write a Cucumber expression", line: 3)]))
+        } matching: { issue in
+            issue.sourceLocation?.line == expressionLine
+                && issue.comments.contains { $0.rawValue.contains("^(unclosed$") }
+        }
+        // Reported in the steps, so the Gherkin test doesn't report them again.
         #expect(Cucumber.shared.invalidDefinitions.isEmpty)
     }
 
