@@ -74,6 +74,12 @@ public final class Cucumber {
     public static let shared = Cucumber()
 
     var definitions = [Definition]()
+    /// The step definitions whose regular expression doesn't compile, which match nothing, written while
+    /// `setupSteps()` ran. The Gherkin test reports them, since `setupSteps()` can run while Swift Testing
+    /// discovers the tests, outside any test.
+    var invalidDefinitions = [InvalidDefinition]()
+    /// Whether `setupSteps()` is running.
+    var isLoadingStepDefinitions = false
     var beforeScenarioHooks = [Hook<Scenario>]()
     var afterScenarioHooks = [Hook<Scenario>]()
     var beforeStepHooks = [Hook<Step>]()
@@ -397,6 +403,8 @@ public final class Cucumber {
     func loadStepDefinitions() {
         guard !isSetUp else { return }
         isSetUp = true
+        isLoadingStepDefinitions = true
+        defer { isLoadingStepDefinitions = false }
         (self as Any as? StepImplementation)?.setupSteps()
     }
 

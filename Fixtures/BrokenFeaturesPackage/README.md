@@ -19,6 +19,10 @@ Each target has the same two files:
   Under `swift test` the Swift Testing runner never sees a failed `XCTAssert`, so `InteropModesTuist` checks
   that with `xcodebuild`.
 
+Each target also has a `StepDefinitions.swift` with two step definitions whose regular expression doesn't
+compile, one in a `String` and one a Cucumber expression with anchors. Each runner fails at their lines there,
+with the same messages. (`CucumberSwiftLint` warns about the second.)
+
 Its tests are meant to fail. `mise run test-fixtures` requires them to, and requires every warning in
 `expected-warnings` and every failure in `expected-failures` to appear in the output, and no line of
 `forbidden-output`: "An API was misused" there means the runner recorded the failed requirement twice.

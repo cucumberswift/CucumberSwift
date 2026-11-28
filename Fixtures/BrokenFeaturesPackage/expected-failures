@@ -1,21 +1,30 @@
 # Failures `mise run test-fixtures` expects in this fixture's test output, one per line, as text each
 # one contains. The tests must fail, and with each of these.
-# The XCTest runner: the step that no step definition matches, and the unsupported language.
+# The XCTest runner: the step that no step definition matches, the unsupported language, and the step
+# definitions whose regular expression doesn't compile, at their lines in StepDefinitions.swift.
 Features/Broken.feature:6: error: -[Broken features › Problems in a scenario 2 › When a step that no step definition matches] : No CucumberSwift expression found that matches this step.
 error: -[CucumberSwift.CucumberTest testGherkin] : failed - File: Unsupported.feature declares an unsupported language
-# The Swift Testing runner: the same two problems, at their lines in the feature files.
+Tests/BrokenXCTestTests/StepDefinitions.swift:21: error: -[CucumberSwift.CucumberTest testGherkin] : Invalid regular expression 'an (unclosed group': expected ')'
+Tests/BrokenXCTestTests/StepDefinitions.swift:22: error: -[CucumberSwift.CucumberTest testGherkin] : CucumberExpression: "^an (unclosed anchored group$" starts with ^ or ends with $, so it is treated as a regular expression, but it is not valid as one: expected ')'. Remove the anchors, or write a valid regular expression.
+# The Swift Testing runner: the same four problems, at their lines in the feature files and in
+# StepDefinitions.swift.
 ✘ Test "Problems in a scenario" recorded an issue with 1 argument testCase → 2 › When a step that no step definition matches at Broken.feature:6:5
 ↳ No CucumberSwift expression found that matches this step.
 ✘ Test "Feature files are valid Gherkin" recorded an issue at Unsupported.feature:1:1
 ↳ File: Unsupported.feature declares an unsupported language
+✘ Test "Feature files are valid Gherkin" recorded an issue at StepDefinitions.swift:16:1
+↳ Invalid regular expression 'an (unclosed group': expected ')'
+✘ Test "Feature files are valid Gherkin" recorded an issue at StepDefinitions.swift:17:1
+↳ CucumberExpression: "^an (unclosed anchored group$" starts with ^ or ends with $, so it is treated as a regular expression, but it is not valid as one: expected ')'. Remove the anchors, or write a valid regular expression.
 # Both runners fail the step of each failing assertion, whichever framework it comes from.
 # The XCTest runner: XCTest's XCTAssert, and Swift Testing's #expect, #require and Issue.record.
 Assertions.feature:4: error: -[Failing assertions › An XCTest assertion fails its step 1 › When an XCTest assertion fails] : XCTAssertEqual failed
 Assertions.feature:8: error: -[Failing assertions › An expectation fails its step 1 › When an expectation fails] : Expectation failed: 1 == 2: expect failed on purpose
 Assertions.feature:12: error: -[Failing assertions › A requirement fails its step 1 › When a requirement fails] : Expectation failed: 1 == 2: require failed on purpose
 Assertions.feature:16: error: -[Failing assertions › A recorded issue fails its step 1 › When an issue is recorded] : Issue recorded: issue recorded on purpose
-# The XCTest runner fails each step once: 7 failures in all, without a second one for the error #require throws.
-Executed 14 tests, with 5 tests skipped and 7 failures (0 unexpected)
+# The XCTest runner fails each step once, and each invalid regular expression: 9 failures in all, 7 for steps
+# and 2 for expressions, without a second one for the error #require throws.
+Executed 14 tests, with 5 tests skipped and 9 failures (0 unexpected)
 # The Swift Testing runner: #expect, #require and Issue.record, at their lines in the feature file. forbidden-output
 # requires that the runner doesn't record the error a failed `try #require` throws as a second issue.
 ✘ Test "An expectation fails its step" recorded an issue with 1 argument testCase → 1 › When an expectation fails at Assertions.feature:4:5
