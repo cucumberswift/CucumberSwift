@@ -84,7 +84,9 @@ extension Trait where Self == IssueHandlingTrait {
             guard let running = RunningLocation.current,
                   let recorded = issue.sourceLocation,
                   !recorded.fileName.hasSuffix(".feature") else { return issue }
-            running.record?.add(issue.description)
+            if issue.failsStep {
+                running.record?.add(issue.description)
+            }
             var issue = issue
             if let step = running.step {
                 issue.comments.append(Comment(rawValue: step))
@@ -93,6 +95,19 @@ extension Trait where Self == IssueHandlingTrait {
             issue.sourceLocation = running.location
             return issue
         }
+    }
+}
+
+extension Issue {
+    /// Whether the issue fails the step it was recorded in. A warning doesn't, such as the one that XCTest's
+    /// limited interop mode records for a failed `XCTAssert`: it stays on the test, and the step passes. A
+    /// known issue does, since `withKnownIssue` decides only whether the test fails.
+    var failsStep: Bool {
+        #if compiler(>=6.3)
+        severity >= .error
+        #else
+        true
+        #endif
     }
 }
 #else
