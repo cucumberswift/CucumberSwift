@@ -16,7 +16,8 @@ Assertions.feature:12: error: -[Failing assertions › A requirement fails its s
 Assertions.feature:16: error: -[Failing assertions › A recorded issue fails its step 1 › When an issue is recorded] : Issue recorded: issue recorded on purpose
 # The XCTest runner fails each step once: 7 failures in all, without a second one for the error #require throws.
 Executed 14 tests, with 5 tests skipped and 7 failures (0 unexpected)
-# The Swift Testing runner: #expect, #require and Issue.record, at their lines in the feature file.
+# The Swift Testing runner: #expect, #require and Issue.record, at their lines in the feature file. forbidden-output
+# requires that the runner doesn't record the error a failed `try #require` throws as a second issue.
 ✘ Test "An expectation fails its step" recorded an issue with 1 argument testCase → 1 › When an expectation fails at Assertions.feature:4:5
 ✘ Test "A requirement fails its step" recorded an issue with 1 argument testCase → 1 › When a requirement fails at Assertions.feature:8:5
 ✘ Test "A recorded issue fails its step" recorded an issue with 1 argument testCase → 1 › When an issue is recorded at Assertions.feature:12:5
