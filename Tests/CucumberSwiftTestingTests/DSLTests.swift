@@ -362,6 +362,29 @@ extension CucumberTests {
         #expect(uris == [#filePath])
     }
 
+    /// A feature file's BeforeFeature hooks run at its first step's line, as in XCTest. A feature of the DSL
+    /// keeps its own line, since its steps are in a Swift file.
+    @Test func aDSLFeaturesBeforeFeatureHooksRunAtTheFeaturesLine() async throws {
+        resetNames()
+        var hookLines = [Int?]()
+        var featureLines = [Int]()
+        BeforeFeature { feature in
+            hookLines.append(RunningLocation.current?.location.line)
+            featureLines.append(feature.location.line)
+        }
+        Feature("F") {
+            Scenario("S") {
+                Given(_macroStep: (), stepText: "I: start()", line: 6, column: 18, file: "/B.swift")
+            }
+        }
+        for testCase in Cucumber.shared.dslCasesToRun() {
+            try await Cucumber.shared.run(testCase)
+        }
+        #expect(hookLines.count == 1)
+        #expect(hookLines == featureLines.map(Optional.some))
+        #expect(hookLines != [6])
+    }
+
     @Test func scenariosAtTheSamePlaceInSameNamedFilesKeepTheirOwnIdentities() throws {
         resetNames()
         func identities() throws -> [String: String] {
