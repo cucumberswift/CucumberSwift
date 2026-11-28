@@ -1,0 +1,4 @@
+# Lines `mise run test-fixtures` expects in this fixture's test output. They show that under the limited
+# configuration the failed XCTAssert is a warning: its step passes and the next step runs.
+Test "An XCTest assertion in a step" with 2 test cases passed
+The step after the XCTest assertion ran with SWIFT_TESTING_XCTEST_INTEROP_MODE=limited
