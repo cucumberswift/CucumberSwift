@@ -12,6 +12,9 @@ import Testing
 /// scenarios running side by side each see their own.
 enum ScenarioContext {
     @TaskLocal static var gherkinScenario: GherkinScenario?
+    /// Why a scope of the scenario's tags failed before the scenario started, so that its first step fails and
+    /// nothing else of it runs. See ``GherkinTagsTrait``.
+    @TaskLocal static var scopeFailure: String?
 }
 
 /// From inside a step or a hook, runs the first step definition that matches `matching` and waits for it.
@@ -60,8 +63,10 @@ extension Cucumber {
                         in: scenario)
         do {
             try await runWithTimeout(record: running.record) { try await match.body(step) }
-        } catch {
+        } catch where !Cucumber.isAlreadyRecorded(error) {
             Issue.record(Comment(rawValue: "ExecuteFirstStep threw error \"\(error)\""), sourceLocation: running.location)
+        } catch {
+            // A failed `try #require` in the nested step has already recorded its issue.
         }
     }
 }

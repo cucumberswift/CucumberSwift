@@ -12,7 +12,10 @@ Tests/BrokenXCTestTests/StepDefinitions.swift:15: error: -[CucumberSwift.Cucumbe
 ↳ No CucumberSwift expression found that matches this step.
 ✘ Test "Feature files are valid Gherkin" recorded an issue at Unsupported.feature:1:1
 ↳ File: Unsupported.feature declares an unsupported language
-✘ Test "Feature files are valid Gherkin" recorded an issue at StepDefinitions.swift:11:1
+✘ Test "Feature files are valid Gherkin" recorded an issue at StepDefinitions.swift:14:1
 ↳ Invalid regular expression 'an (unclosed group': expected ')'
-✘ Test "Feature files are valid Gherkin" recorded an issue at StepDefinitions.swift:12:1
+✘ Test "Feature files are valid Gherkin" recorded an issue at StepDefinitions.swift:15:1
 ↳ CucumberExpression: "^an (unclosed anchored group$" starts with ^ or ends with $, so it is treated as a regular expression, but it is not valid as one: expected ')'. Remove the anchors, or write a valid regular expression.
+# The Swift Testing runner: a failed `try #require`, at its line in the feature file. forbidden-output requires
+# that the runner doesn't record the error it throws as a second issue.
+✘ Test "A requirement fails its step" recorded an issue with 1 argument testCase → 1 › When a requirement fails at Assertions.feature:4:5
