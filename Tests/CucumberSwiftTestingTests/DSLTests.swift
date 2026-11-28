@@ -374,7 +374,7 @@ extension CucumberTests {
         }
         Feature("F") {
             Scenario("S") {
-                Given(_macroStep: (), stepText: "I: start()", line: 6, column: 18, file: "/B.swift")
+                Given(_macroStep: (), stepText: "I: start()", line: 6, column: 18, file: #filePath)
             }
         }
         for testCase in Cucumber.shared.dslCasesToRun() {
