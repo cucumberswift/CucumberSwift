@@ -5,12 +5,14 @@ CucumberSwift reports each problem: `BrokenXCTestTests` runs them with CucumberS
 `BrokenSwiftTestingTests` with Swift Testing, through `CucumberSwiftTestingPlugin`. Both apply
 `CucumberSwiftLint`.
 
-Each target has the same two files:
+Each target has the same three files:
 
 - `Broken.feature`: a misspelt keyword, a step that no step definition matches, and a data table row
   with a cell too many. `CucumberSwiftLint` warns about each, and each runner fails the undefined step.
 - `Unsupported.feature`: a `# language:` that Gherkin doesn't have. Each runner fails it as a Gherkin
   error. (`CucumberSwiftLint` only checks English feature files.)
+- `FeatureHooks.feature`: a `BeforeFeature` hook calls `Scenario.state(_:)`, which needs a running
+  scenario. Each runner fails the feature's first step with the same message, and skips the next one.
 
 `BrokenSwiftTestingTests` also has `Assertions.feature`: a step whose `try #require` fails. The runner must
 fail that step with one issue, and skip the next one.
