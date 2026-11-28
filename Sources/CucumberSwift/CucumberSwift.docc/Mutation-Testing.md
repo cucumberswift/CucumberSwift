@@ -97,7 +97,7 @@ The command runs `xcodebuild` with `-skipMacroValidation` and `-skipPackagePlugi
 
 ### Xcode destinations
 
-The `--destination` option takes the `-destination` value of `xcodebuild`, so the command tests an Xcode project on macOS, on Mac Catalyst, and on the iOS, tvOS and watchOS Simulators. Our CI runs the sample Xcode project on each of them with these values, and each run finds the same mutants, with the same results, as the run on macOS:
+The `--destination` option takes the `-destination` value of `xcodebuild`, so the command tests an Xcode project on macOS, on Mac Catalyst, and on the iOS, tvOS and watchOS Simulators. Our CI runs the command on the [`MutationTestingTuist` fixture](https://github.com/cucumberswift/CucumberSwift/tree/main/Fixtures/MutationTestingTuist), an Xcode project, on each of them with these values, and each run finds the same mutants, with the same results, as the run on macOS:
 
 | Destination | `--destination` value |
 |---|---|
@@ -109,7 +109,7 @@ The `--destination` option takes the `-destination` value of `xcodebuild`, so th
 
 Our CI runs macOS and the iOS Simulator in the merge queue, in the nightly and manual runs, and on a pull request that changes mutation testing. It runs Mac Catalyst, tvOS and watchOS in the nightly and manual runs only.
 
-The Mutation test, which <doc:#Fail-your-tests-on-a-surviving-mutant> describes, reads each code file where the tests run and compares it with the text that the report recorded. A test that can't read a file there can't tell whether the report is out of date. The Mutation test then scores the mutants as the report says, and adds a warning on the feature that names the files it couldn't read:
+The Mutation test, which <doc:#Fail-your-tests-on-a-surviving-mutant> describes, reads each code file where the tests run and compares it with the text that the report recorded. A test that can't read a file there can't tell whether the report is out of date. The Mutation test then scores the mutants by the results in the report, and adds a warning on the feature that names the files it couldn't read:
 
 ```
 The mutation report can't be checked against the code: Voting.swift can't be read where the tests run, so the report is taken as it is, … Run the tests where they can read the code, such as on the Mac or on a Simulator, to check that the report is up to date.
@@ -215,22 +215,22 @@ swift run cucumberswift-cli mutation-test --tags before
 Each line names a mutant, its place, its rule, the change and the result:
 
 ```
-1/17 Sources/Shop/Basket.swift:4:39 BooleanLiteral false → true: Survived (7.1 s)
-2/17 Sources/Shop/Basket.swift:9:9 RemoveCall prices.append(price) → (removed): Killed (6.2 s)
+1/17 Sources/Shop/Basket.swift:4:39 BooleanLiteral false → true: Survived (4.0 s, 3 of 3 scenarios)
+2/17 Sources/Shop/Basket.swift:9:9 RemoveCall prices.append(price) → (removed): Killed (8.9 s, 1 of 3 scenarios)
 3/17 Sources/Shop/Basket.swift:14:9 RemoveCall prices.reserveCapacity(prices.count + more.count) → (removed): Ignored (0.0 s)
 4/17 Sources/Shop/Basket.swift:14:45 ArithmeticOperator + → -: Ignored (0.0 s)
-5/17 Sources/Shop/Basket.swift:15:9 RemoveCall prices.append(contentsOf: more) → (removed): Killed (5.9 s)
-6/17 Sources/Shop/Basket.swift:21:26 SwapTernary prices.count >= 3 ? sum * 9 / 10 : sum → prices.count >= 3 ? sum : sum * 9 / 10: Killed (5.8 s)
-7/17 Sources/Shop/Basket.swift:21:39 RelationalOperator >= → <: Killed (5.6 s)
-8/17 Sources/Shop/Basket.swift:21:39 RelationalOperator >= → >: Killed (5.7 s)
-9/17 Sources/Shop/Basket.swift:21:50 ArithmeticOperator * → /: Killed (6.0 s)
-10/17 Sources/Shop/Basket.swift:21:54 ArithmeticOperator / → *: Killed (5.9 s)
-11/17 Sources/Shop/Basket.swift:22:16 SwapTernary discounted > 100 ? discounted : discounted + 5 → discounted > 100 ? discounted + 5 : discounted: Killed (5.7 s)
-12/17 Sources/Shop/Basket.swift:22:27 RelationalOperator > → <=: Killed (5.9 s)
-13/17 Sources/Shop/Basket.swift:22:27 RelationalOperator > → >=: Survived (6.0 s)
-14/17 Sources/Shop/Basket.swift:22:59 ArithmeticOperator + → -: Killed (6.2 s)
-15/17 Sources/Shop/Basket.swift:26:15 LogicalNot ! → (removed): Killed (5.5 s)
-16/17 Sources/Shop/Basket.swift:27:19 BooleanLiteral true → false: Killed (5.8 s)
+5/17 Sources/Shop/Basket.swift:15:9 RemoveCall prices.append(contentsOf: more) → (removed): Killed (8.0 s, 2 of 3 scenarios)
+6/17 Sources/Shop/Basket.swift:21:26 SwapTernary prices.count >= 3 ? sum * 9 / 10 : sum → prices.count >= 3 ? sum : sum * 9 / 10: Killed (5.9 s, 2 of 3 scenarios)
+7/17 Sources/Shop/Basket.swift:21:39 RelationalOperator >= → <: Killed (4.1 s, 2 of 3 scenarios)
+8/17 Sources/Shop/Basket.swift:21:39 RelationalOperator >= → >: Killed (3.9 s, 2 of 3 scenarios)
+9/17 Sources/Shop/Basket.swift:21:50 ArithmeticOperator * → /: Killed (3.9 s, 1 of 3 scenarios)
+10/17 Sources/Shop/Basket.swift:21:54 ArithmeticOperator / → *: Killed (3.9 s, 1 of 3 scenarios)
+11/17 Sources/Shop/Basket.swift:22:16 SwapTernary discounted > 100 ? discounted : discounted + 5 → discounted > 100 ? discounted + 5 : discounted: Killed (3.9 s, 2 of 3 scenarios)
+12/17 Sources/Shop/Basket.swift:22:27 RelationalOperator > → <=: Killed (3.8 s, 2 of 3 scenarios)
+13/17 Sources/Shop/Basket.swift:22:27 RelationalOperator > → >=: Survived (3.7 s, 2 of 3 scenarios)
+14/17 Sources/Shop/Basket.swift:22:59 ArithmeticOperator + → -: Killed (3.9 s, 1 of 3 scenarios)
+15/17 Sources/Shop/Basket.swift:26:15 LogicalNot ! → (removed): Killed (3.9 s, 1 of 3 scenarios)
+16/17 Sources/Shop/Basket.swift:27:19 BooleanLiteral true → false: Killed (3.8 s, 1 of 3 scenarios)
 17/17 Sources/Shop/Basket.swift:32:9 SwapTernary prices.isEmpty ? "Nothing to pay" : "Total: \(total)" → prices.isEmpty ? "Total: \(total)" : "Nothing to pay": NoCoverage (0.0 s)
 ```
 
@@ -239,6 +239,7 @@ The run ends with the score and the mutants that no scenario noticed, with the s
 ```
 Mutation score: 85.7% (12 of 14 mutants detected)
 Killed 12, timed out 0, survived 2, did not build 0, ignored 2, in code no scenario runs 1
+Run time: 97 s
 
 Mutants that no test noticed:
   Sources/Shop/Basket.swift:4:39 BooleanLiteral false → true
@@ -265,6 +266,7 @@ With those scenarios, every mutant is killed:
 ```
 Mutation score: 100.0% (14 of 14 mutants detected)
 Killed 14, timed out 0, survived 0, did not build 0, ignored 2, in code no scenario runs 1
+Run time: 80 s
 ```
 
 ## How a run works
