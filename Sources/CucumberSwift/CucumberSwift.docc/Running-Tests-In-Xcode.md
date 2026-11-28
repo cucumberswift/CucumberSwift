@@ -275,6 +275,16 @@ The rest of a scenario's steps don't run once a step fails. Xcode shows them as 
 
 A step that no step definition matches fails its own test, or with 1 test per scenario, its scenario's test. The failure message contains the step definition CucumberSwift generated for it. A step like that after a step that failed is skipped too, and its generated step definition is in the file attached to the `GenerateStepsStubsIfNecessary` test.
 
+### Fail a step on a Swift Testing assertion
+
+A failed `#expect` or `Issue.record` in a step definition fails the step only with XCTest's `complete` or `strict` interop mode. CucumberSwift never sets the mode. Set the `SWIFT_TESTING_XCTEST_INTEROP_MODE` environment variable to `complete` in your scheme or test plan, or on the command line:
+
+```bash
+TEST_RUNNER_SWIFT_TESTING_XCTEST_INTEROP_MODE=complete xcodebuild test -scheme MyApp -destination 'platform=macOS'
+```
+
+With `none` or `limited`, XCTest doesn't report the failed assertion, and the step passes. A failed `try #require` throws, so it fails its step once in every mode. <doc:Running-Feature-Files-With-Swift-Testing#Assertions-from-the-other-test-framework> shows what each mode reports to each runner.
+
 ### Tell Scenario Outline examples apart
 
 Each example of a Scenario Outline is a scenario of its own, named after the outline and the example's values, such as `Sign in (email: bob@x.com, role: admin)`. Columns that the outline's title already uses, as in `Scenario Outline: Sign in as <role>`, are left out. To keep test names short, the values stop at 60 characters, followed by `…`. An example whose name would repeat another's gets its number too, as in `Sign in (email: amy@x.com, example 3)`.

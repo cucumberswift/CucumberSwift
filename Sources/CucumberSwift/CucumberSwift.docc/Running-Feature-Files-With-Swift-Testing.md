@@ -25,7 +25,7 @@ The Swift Testing runner has these requirements:
 
 - **Swift 6.1 (Xcode 16.3) or later, and Swift Package Manager.** The runner is the `CucumberSwiftTesting` product, and the plugin is `CucumberSwiftTestingPlugin`. Carthage can't deliver a build tool plugin. <doc:Running-Tests-In-Xcode#CucumberSwiftTestingPlugin> covers this plugin together with CucumberSwift's other plugins.
 - **Unit test targets only.** Xcode doesn't allow Swift Testing in UI test targets. UI tests keep running their feature files with CucumberSwift and XCTest.
-- **`#expect` and `#require`, not `XCTAssert`.** Step definitions that this runner runs must use Swift Testing's expectations. Before Swift 6.4, Swift Testing ignores an XCTest assertion that fails inside one of its tests, so the scenario would pass.
+- **`#expect` and `#require`, not `XCTAssert`.** Use Swift Testing's expectations in the step definitions that this runner runs. A failed `XCTAssert` fails its step only under `xcodebuild`, with XCTest's `complete` interop mode. See <doc:#Assertions-from-the-other-test-framework>.
 - **Swift 6.2 or later for 2 features.** `Attach` needs it, and so does reporting a failed `#expect` on its step. With Swift 6.1, `Attach` is a compile error, and a failed `#expect` is reported where you wrote it, not on the step. See <doc:#Attachments> and <doc:#After-a-failed-assertion>.
 - **Swift 6.3 or later for Xcode to show a skipped scenario as skipped.** Before Swift 6.3, a step that throws `XCTSkip` still stops its scenario, the hooks still run, and the report is the same. But Xcode shows the scenario's tests as passed. `Test.cancel` needs Swift 6.3. See <doc:#Skip-a-scenario>.
 - **1 runner per test target.** Link either `CucumberSwift` or `CucumberSwiftTesting` to a test target, not both. Each has its own `Cucumber`, `Given` and the rest, with the same names, so a file can't import both. In a target that links both, each runner runs every scenario with its own step definitions, and CucumberSwift fails the test run if it isn't set up too. A project can use both runners in different targets. See <doc:#Move-unit-tests-to-Swift-Testing>.
@@ -358,6 +358,33 @@ Swift Testing records a failed `#expect` or `Issue.record` without telling the s
 
 This needs Swift 6.2 or later. With Swift 6.1, the runner can't see a failed `#expect`. The step is reported as passed and the scenario goes on, so use `try #require` where a step must stop the scenario.
 
+### Assertions from the other test framework
+
+A failed assertion from the other test framework fails a step only if XCTest's interop mode reports it as a failure. CucumberSwift never sets the mode. Set it with the `SWIFT_TESTING_XCTEST_INTEROP_MODE` environment variable, in your scheme or test plan, or on the command line:
+
+```bash
+TEST_RUNNER_SWIFT_TESTING_XCTEST_INTEROP_MODE=complete xcodebuild test -scheme MyApp -destination 'platform=macOS'
+```
+
+`xcodebuild` passes a variable with the `TEST_RUNNER_` prefix to the tests without the prefix. With `swift test`, set `SWIFT_TESTING_XCTEST_INTEROP_MODE` itself.
+
+The table shows what each mode reports with Xcode 26.6 on macOS:
+
+| Mode | `#expect` or `Issue.record` in an XCTest runner step | `XCTAssert` in a Swift Testing runner step, with `xcodebuild` | `XCTAssert` in a Swift Testing runner step, with `swift test` |
+|---|---|---|---|
+| `none` | Nothing | Nothing | Nothing |
+| `limited` | Nothing | A warning | Nothing |
+| `complete` | A failure | A failure | Nothing |
+| `strict` | A failure | A fatal error that stops the test process | Nothing |
+
+Each runner turns what the mode reports into a step result:
+
+- **A failure fails the step.** The scenario's later steps don't run, as after a failed assertion from the runner's own test framework.
+- **A warning doesn't fail the step.** The step passes, its warning stays on the test, and the scenario goes on.
+- **No report leaves the step passing.** XCTest doesn't report the failed assertion, so the step passes and the scenario goes on.
+
+A failed `try #require` throws, so it fails its step once in both runners, whatever the mode.
+
 ### Skip a scenario
 
 To skip the rest of a scenario, for example when a service it needs is unavailable, throw `XCTSkip` from a step definition, as with CucumberSwift:
@@ -581,7 +608,7 @@ You can test both targets with 1 scheme. To move a unit test target:
 3. Replace each `XCTAssert` with `#expect`, or with `try #require` where the step must stop at once. A failed `#expect` lets its step run to the end, as <doc:#After-a-failed-assertion> describes.
 4. Check <doc:#Differences-from-the-XCTest-runner> and <doc:Settings#Settings-that-work-differently> for what differs.
 
-**Sharing step definitions between the runners.** A step definition file that both targets compile needs a different `import` in each, and assertions that both runners report. Before Swift 6.4, neither runner sees the other's assertions. Swift Testing ignores a failed `XCTAssert`, and CucumberSwift's XCTest runner ignores a failed `#expect`, so in either case the step passes. A failed `try #require` throws, and both runners fail a step that throws, on its line in the feature file. Keep the step definitions for UI tests and for unit tests apart where you can, because they usually do different things.
+**Sharing step definitions between the runners.** A step definition file that both targets compile needs a different `import` in each, and assertions that both runners report. Each runner reports a failed assertion from the other test framework only as XCTest's interop mode allows, as <doc:#Assertions-from-the-other-test-framework> shows. A failed `try #require` throws, and both runners fail a step that throws, on its line in the feature file. Keep the step definitions for UI tests and for unit tests apart where you can, because they usually do different things.
 
 ## Differences from the XCTest runner
 
