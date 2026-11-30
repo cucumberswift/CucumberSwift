@@ -277,13 +277,13 @@ A step that no step definition matches fails its own test, or with 1 test per sc
 
 ### Fail a step on a Swift Testing assertion
 
-A failed `#expect` or `Issue.record` in a step definition fails the step only with XCTest's `complete` or `strict` interop mode. CucumberSwift never sets the mode. Set the `SWIFT_TESTING_XCTEST_INTEROP_MODE` environment variable to `complete` in your scheme or test plan, or on the command line:
+With Xcode 26.6, a failed `#expect` or `Issue.record` in a step definition fails the step only with XCTest's `complete` or `strict` interop mode. CucumberSwift never sets the mode. Set the `SWIFT_TESTING_XCTEST_INTEROP_MODE` environment variable to `complete` in your scheme or test plan, or on the command line:
 
 ```bash
 TEST_RUNNER_SWIFT_TESTING_XCTEST_INTEROP_MODE=complete xcodebuild test -scheme MyApp -destination 'platform=macOS'
 ```
 
-With `none` or `limited`, XCTest doesn't report the failed assertion, and the step passes. A failed `try #require` throws, so it fails its step once in every mode. <doc:Running-Feature-Files-With-Swift-Testing#Assertions-from-the-other-test-framework> shows what each mode reports to each runner.
+With Xcode 26.6, `none` and `limited` don't report the failed assertion, and the step passes. A failed `try #require` throws, so it fails its step once in every mode. <doc:Running-Feature-Files-With-Swift-Testing#Assertions-from-the-other-test-framework> shows what each mode reports to each runner.
 
 ### Tell Scenario Outline examples apart
 
