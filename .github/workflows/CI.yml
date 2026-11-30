@@ -147,6 +147,7 @@ jobs:
       queue_checked: ${{ steps.queue.outputs.queue_checked }}
       version_commit: ${{ steps.queue.outputs.version_commit }}
       fixtures: ${{ steps.fixtures.outputs.fixtures }}
+      spi_builds: ${{ steps.spi.outputs.spi_builds }}
     steps:
       # The full history, for the merge base, but only the paths: the diffs read
       # no file contents.
@@ -216,6 +217,31 @@ jobs:
           fi
           echo "Mutation testing fixture runs: $run"
           echo "mutation_code=$run" >> "$GITHUB_OUTPUT"
+      # Whether a pull request or a push changes what the Swift Package Index builds: its .spi.yml, the package
+      # manifests, the Xcode project at the root that xcodebuild opens instead of the package, the Objective-C
+      # target, the script that runs the index's build, or this workflow. Never in the merge queue, which the
+      # pull request has already checked. Always on a nightly or manual run.
+      - name: Decide whether the Swift Package Index builds run
+        id: spi
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          relevant='^(\.spi\.yml$|Package(@swift-[0-9.]+)?\.swift$|Project\.swift$|Tuist\.swift$|CucumberSwift\.xcodeproj/|Sources/CucumberSwiftObjC/|\.github/scripts/(spi_build\.py|keep-package-resolved\.sh)$|\.github/workflows/CI\.yml$)'
+          if [ "$EVENT" = merge_group ]; then
+            run=false
+          elif [ "$EVENT" != pull_request ] && [ "$EVENT" != push ]; then
+            run=true
+          elif [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            run=true
+          elif git diff --no-renames --name-only "$BASE" "$HEAD" | grep -qE "$relevant"; then
+            run=true
+          else
+            run=false
+          fi
+          echo "Swift Package Index builds run: $run"
+          echo "spi_builds=$run" >> "$GITHUB_OUTPUT"
       # The folders in Fixtures/, as a JSON list, for Fixture tests' matrix: one job each.
       # CarthageXCFramework and CoverageMergePackage are left out, as `mise run test-fixtures` leaves
       # them out: Carthage tests and Coverage merge fixture run them. Read from the commit's tree,
@@ -773,6 +799,35 @@ jobs:
             xcodebuild build -scheme CucumberSwift-Package -destination "generic/platform=$platform Simulator" \
               -skipPackagePluginValidation -skipMacroValidation -quiet
           done
+
+  # The Swift Package Index's build for each Apple platform it builds (#625): the same
+  # xcodebuild command, for the scheme it picks, with SPI_BUILD set, from a copy of the files git
+  # tracks, as its clone has them. .github/scripts/spi_build.py picks the scheme as the index does:
+  # one named in .spi.yml builds in the Xcode project at the root, which has no -Package scheme, so
+  # .spi.yml names none, and the index removes the project and builds CucumberSwift-Package. Each
+  # platform builds every product, the macros included, so it is slow: the job runs when a change
+  # touches what the index builds, and in nightly and manual runs, never in the merge queue.
+  # The newest Xcode, on macos-26, with the platforms it comes with. Not a required check.
+  spi_builds:
+    name: Swift Package Index builds
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.spi_builds == 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -E 'iOS|macOS|tvOS|visionOS|watchOS' || true
+      - name: Find the scheme the index builds on each platform
+        run: python3 .github/scripts/spi_build.py --list-only ios macos-xcodebuild tvos visionos watchos
+      - name: Run the index's build on each platform
+        run: python3 .github/scripts/spi_build.py ios macos-xcodebuild tvos visionos watchos
 
   # The tests on a tvOS Simulator (#271): the CucumberSwift scheme's test bundles, as iOS tests
   # runs them, then the consumer test packages, which build CucumberSwift as a Swift package.
@@ -1719,7 +1774,7 @@ jobs:
   # every merge queue entry. A job without a matrix, so it always reports under this name.
   ci_gate:
     name: CI gate
-    needs: [changes, docs, coverage_no_code, ios_tests, ios_tests_xcode16, project_checks, script_tests, workflow_checks, carthage_tests, catalyst_tests, build_watchos_tvos, tvos_watchos_tests, older_runtime_tests, parallel_smoke, parallel_tests, swiftpm_tests, fixture_tests, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture, bazel_tests, mutation_ios_tests, mutation_destinations_tests]
+    needs: [changes, docs, coverage_no_code, ios_tests, ios_tests_xcode16, project_checks, script_tests, workflow_checks, carthage_tests, catalyst_tests, build_watchos_tvos, spi_builds, tvos_watchos_tests, older_runtime_tests, parallel_smoke, parallel_tests, swiftpm_tests, fixture_tests, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture, bazel_tests, mutation_ios_tests, mutation_destinations_tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1747,7 +1802,7 @@ jobs:
   # issues.
   nightly_report:
     name: Report the nightly run
-    needs: [changes, docs, coverage_no_code, ios_tests, ios_tests_xcode16, project_checks, script_tests, workflow_checks, carthage_tests, catalyst_tests, build_watchos_tvos, tvos_watchos_tests, older_runtime_tests, parallel_smoke, parallel_tests, swiftpm_tests, fixture_tests, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture, bazel_tests, mutation_ios_tests, mutation_destinations_tests, ci_gate]
+    needs: [changes, docs, coverage_no_code, ios_tests, ios_tests_xcode16, project_checks, script_tests, workflow_checks, carthage_tests, catalyst_tests, build_watchos_tvos, spi_builds, tvos_watchos_tests, older_runtime_tests, parallel_smoke, parallel_tests, swiftpm_tests, fixture_tests, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture, bazel_tests, mutation_ios_tests, mutation_destinations_tests, ci_gate]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
