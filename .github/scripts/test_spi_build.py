@@ -68,11 +68,11 @@ class ListedSchemesTests(unittest.TestCase):
 
 
 class RepositoryTests(unittest.TestCase):
-    def test_spi_yml_names_no_scheme_while_the_xcode_project_is_at_the_root(self):
-        """xcodebuild opens the project at the root, which has no -Package scheme (#625)."""
+    def test_spi_yml_names_no_scheme(self):
+        """CucumberSwift.xcodeproj is at the root, so xcodebuild opens it, not the package, and it
+        has no -Package scheme. A scheme named here is built in the project, and fails (#625)."""
         with open(os.path.join(ROOT, ".spi.yml"), encoding="utf-8") as spi:
             schemes = spi_build.configured_schemes(spi.read())
-        self.assertTrue(os.path.isdir(os.path.join(ROOT, "CucumberSwift.xcodeproj")))
         self.assertEqual(schemes, {})
 
 

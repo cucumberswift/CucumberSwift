@@ -37,6 +37,7 @@ Only the standard library is used, so .spi.yml is read with a parser that knows 
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -151,7 +152,12 @@ def pick_scheme(folder, platform, configured):
     return scheme
 
 
+SCHEME = re.compile(r"[A-Za-z0-9_.-]+")
+
+
 def build_command(folder, dependencies, scheme, platform):
+    if not SCHEME.fullmatch(scheme):
+        raise SystemExit(f"{scheme!r} is not a scheme name")
     return [
         "xcrun", "xcodebuild",
         f"-IDEClonedSourcePackagesDirPathOverride={dependencies}",
@@ -210,7 +216,10 @@ def main(argv):
             command = build_command(folder, dependencies, scheme, platform)
             print("Running: SPI_BUILD=1", " ".join(command), flush=True)
             env = dict(os.environ, SPI_BUILD="1")
-            if subprocess.run(command, cwd=folder, env=env).returncode != 0:
+            # The command is the index's, built from a platform in DESTINATIONS and a scheme that
+            # SCHEME accepts, with no shell.
+            # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args
+            if subprocess.run(command, cwd=folder, env=env, check=False).returncode != 0:
                 print(f"::error::The Swift Package Index's build for {platform} fails")
                 failed.append(platform)
         if failed:
