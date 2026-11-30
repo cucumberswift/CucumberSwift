@@ -53,39 +53,35 @@ DESTINATIONS = {
 }
 
 
+def config_entries(text):
+    """The `key: value` pairs of each entry in .spi.yml's builder configs, as dicts."""
+    entries = []
+    in_configs = False
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if not line.startswith(" "):
+            in_configs = False
+        elif stripped == "configs:":
+            in_configs = True
+        elif in_configs:
+            if stripped.startswith("- "):
+                entries.append({})
+                stripped = stripped[2:].strip()
+            if entries and ":" in stripped:
+                key, value = (part.strip() for part in stripped.split(":", 1))
+                entries[-1][key] = value.strip("'\"")
+    return entries
+
+
 def configured_schemes(text):
     """Map each platform in .spi.yml's builder configs to the scheme it names.
 
     A config with a scheme and no platform applies to every platform, under the key None.
     """
-    schemes = {}
-    in_configs = False
-    entries = []
-    for raw in text.splitlines():
-        line = raw.split("#", 1)[0].rstrip()
-        if not line.strip():
-            continue
-        indent = len(line) - len(line.lstrip())
-        stripped = line.strip()
-        if indent == 0:
-            in_configs = False
-            continue
-        if stripped == "configs:":
-            in_configs = True
-            continue
-        if not in_configs:
-            continue
-        if stripped.startswith("- "):
-            entries.append({})
-            stripped = stripped[2:].strip()
-        if not entries or ":" not in stripped:
-            continue
-        key, value = (part.strip() for part in stripped.split(":", 1))
-        entries[-1][key] = value.strip("'\"")
-    for entry in entries:
-        if "scheme" in entry:
-            schemes[entry.get("platform")] = entry["scheme"]
-    return schemes
+    return {entry.get("platform"): entry["scheme"] for entry in config_entries(text) if "scheme" in entry}
 
 
 def scheme_for(platform, schemes):
@@ -174,7 +170,8 @@ def export_commit(folder, ref):
     subprocess.run(["tar", "-x", "-C", folder], input=archive, check=True)
 
 
-def main(argv):
+def parse_arguments(argv):
+    """Return (list_only, ref, platforms) from the command line, or exit with the usage."""
     argv = list(argv)
     list_only = "--list-only" in argv
     if list_only:
@@ -186,11 +183,28 @@ def main(argv):
             raise SystemExit("--ref needs a commit")
         ref = argv[index + 1]
         del argv[index:index + 2]
-    platforms = argv
-    unknown = [platform for platform in platforms if platform not in DESTINATIONS]
-    if not platforms or unknown:
+    unknown = [platform for platform in argv if platform not in DESTINATIONS]
+    if not argv or unknown:
         raise SystemExit(f"usage: spi_build.py [--list-only] [--ref <commit>] <platform>..., with platforms from "
                          f"{', '.join(DESTINATIONS)}" + (f" (unknown: {', '.join(unknown)})" if unknown else ""))
+    return list_only, ref, argv
+
+
+def run_build(command, folder, platform):
+    """Run the index's build command with no shell. True when it succeeds."""
+    print("Running: SPI_BUILD=1", " ".join(command), flush=True)
+    env = dict(os.environ, SPI_BUILD="1")
+    # The command is the index's, built from a platform in DESTINATIONS and a scheme that
+    # SCHEME accepts, with no shell.
+    # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args
+    if subprocess.run(command, cwd=folder, env=env, check=False).returncode != 0:
+        print(f"::error::The Swift Package Index's build for {platform} fails")
+        return False
+    return True
+
+
+def main(argv):
+    list_only, ref, platforms = parse_arguments(argv)
     spi = subprocess.run(["git", "show", f"{ref}:.spi.yml"], check=True, capture_output=True, text=True).stdout
     schemes = configured_schemes(spi)
     with tempfile.TemporaryDirectory(prefix="spi-builder-workspace-") as parent:
@@ -214,13 +228,7 @@ def main(argv):
             if list_only:
                 continue
             command = build_command(folder, dependencies, scheme, platform)
-            print("Running: SPI_BUILD=1", " ".join(command), flush=True)
-            env = dict(os.environ, SPI_BUILD="1")
-            # The command is the index's, built from a platform in DESTINATIONS and a scheme that
-            # SCHEME accepts, with no shell.
-            # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args
-            if subprocess.run(command, cwd=folder, env=env, check=False).returncode != 0:
-                print(f"::error::The Swift Package Index's build for {platform} fails")
+            if not run_build(command, folder, platform):
                 failed.append(platform)
         if failed:
             raise SystemExit(f"Failed on {', '.join(failed)}")
