@@ -28,6 +28,29 @@ def job_block(jobs, job_id):
     return jobs[start:start + 2 + following.start()] if following else jobs[start:]
 
 
+class SwiftPackageIndexTriggerTests(unittest.TestCase):
+    """The changes job's rule for when the Swift Package Index builds job runs (#625)."""
+
+    def setUp(self):
+        with open(WORKFLOW, encoding="utf-8") as file:
+            text = file.read()
+        step = text[text.index("name: Decide whether the Swift Package Index builds run"):]
+        quoted = re.search(r"relevant='([^']*)'", step).group(1)
+        # The shell's grep -E reads it; Python's re reads this pattern the same way.
+        self.relevant = re.compile(quoted)
+
+    def test_files_the_index_builds_trigger_the_job(self):
+        for path in (".spi.yml", "Package.swift", "Package@swift-6.0.swift", "Project.swift",
+                     "CucumberSwift.xcodeproj/project.pbxproj", "Sources/CucumberSwiftObjC/CucumberStepTest.m",
+                     ".github/scripts/spi_build.py", ".github/workflows/CI.yml"):
+            self.assertTrue(self.relevant.search(path), path)
+
+    def test_other_files_do_not(self):
+        for path in ("README.md", "Sources/CucumberSwift/Runner/Cucumber.swift", "Tests/CucumberSwiftTests/X.swift",
+                     ".github/scripts/docs_only.py", "Sources/CucumberSwift/CucumberSwift.docc/Supported-Platforms.md"):
+            self.assertIsNone(self.relevant.search(path), path)
+
+
 class GateWorkflowTests(unittest.TestCase):
     def setUp(self):
         with open(WORKFLOW, encoding="utf-8") as file:
@@ -42,6 +65,12 @@ class GateWorkflowTests(unittest.TestCase):
         listed = [name.strip() for name in needs.group(1).split(",")]
         self.assertEqual(len(listed), len(set(listed)), "a job is listed twice")
         self.assertEqual(set(listed), set(self.job_ids) - NOT_GATED)
+
+    def test_it_needs_the_swift_package_index_builds_job(self):
+        """Ian decided the job belongs in the gate (#625)."""
+        self.assertIn("spi_builds", self.job_ids)
+        needs = re.search(r"^    needs: \[([^\]]*)\]", self.job, flags=re.MULTILINE).group(1)
+        self.assertIn("spi_builds", [name.strip() for name in needs.split(",")])
 
     def test_it_runs_whatever_the_jobs_it_needs_did(self):
         self.assertRegex(self.job, r"(?m)^    if: \$\{\{ !cancelled\(\) \}\}$")
@@ -77,6 +106,17 @@ class GateStepTests(unittest.TestCase):
         result = self.gate(changes="success", ios_tests="skipped", fixture_tests="success")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("ios_tests: skipped", result.stdout)
+
+    def test_a_run_that_skips_the_swift_package_index_builds_passes(self):
+        """A pull request that touches none of the job's trigger paths skips it (#625)."""
+        result = self.gate(changes="success", ios_tests="success", spi_builds="skipped", script_tests="success")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("spi_builds: skipped", result.stdout)
+
+    def test_a_failed_swift_package_index_build_fails_the_gate(self):
+        result = self.gate(changes="success", spi_builds="failure")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("::error::These jobs didn't pass: spi_builds", result.stdout)
 
     def test_a_failure_fails_and_names_the_job(self):
         result = self.gate(changes="success", script_tests="failure", docs="skipped")
