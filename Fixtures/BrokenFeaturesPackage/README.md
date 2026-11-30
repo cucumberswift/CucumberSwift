@@ -15,12 +15,16 @@ Each target has the same three files:
   scenario. Each runner fails the feature's first step with the same message at that step's line, and
   skips the next one.
 
+- `Assertions.feature`: scenarios whose first step fails an assertion on purpose, with XCTest's `XCTAssert`
+  (XCTest runner only), and Swift Testing's `#expect`, `#require` and `Issue.record`. Each runner fails that step
+  once, with one issue for a failed `try #require`, and skips the next one. The `environment` file sets
+  `SWIFT_TESTING_XCTEST_INTEROP_MODE=complete`, which a Swift Testing assertion needs to fail an XCTest step.
+  Under `swift test` with Xcode 26.6, the Swift Testing runner never sees a failed `XCTAssert`, so
+  `InteropModesTuist` checks that with `xcodebuild`.
+
 Each target also has a `StepDefinitions.swift` with two step definitions whose regular expression doesn't
 compile, one in a `String` and one a Cucumber expression with anchors. Each runner fails at their lines there,
 with the same messages. (`CucumberSwiftLint` warns about the second.)
-
-`BrokenSwiftTestingTests` also has `Assertions.feature`: a step whose `try #require` fails. The runner must
-fail that step with one issue, and skip the next one.
 
 Its tests are meant to fail. `mise run test-fixtures` requires them to, and requires every warning in
 `expected-warnings` and every failure in `expected-failures` to appear in the output, and no line of

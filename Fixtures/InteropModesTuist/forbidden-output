@@ -1,0 +1,3 @@
+# Text `mise run test-fixtures` fails on if this fixture's test output contains it, one line each.
+# Under the complete configuration the failed XCTAssert fails its step, so the next step must not run.
+The step after the XCTest assertion ran with SWIFT_TESTING_XCTEST_INTEROP_MODE=complete

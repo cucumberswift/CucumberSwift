@@ -83,6 +83,13 @@ To see which steps ran and how each scenario ended, turn on verbose output with 
 - `swift test` builds and runs your tests on macOS. To test on iOS, tvOS or watchOS, use Xcode or `xcodebuild` with a destination.
 - CucumberSwift uses the Objective-C runtime, so it runs on Apple platforms only.
 - Regex literals need macOS 13 or later at runtime, and the `/…/` form needs a compiler setting in the Swift 5 language mode. See <doc:Matching-Steps>.
+- With Xcode 26.6, a failed `#expect` or `Issue.record` in an XCTest step fails it only with XCTest's `complete` or `strict` interop mode, which CucumberSwift never sets. Set it when you run the tests:
+
+  ```bash
+  SWIFT_TESTING_XCTEST_INTEROP_MODE=complete swift test
+  ```
+
+  With Xcode 26.6, `swift test` doesn't report a failed `XCTAssert` in a Swift Testing step, in any mode. See <doc:Running-Feature-Files-With-Swift-Testing#Assertions-from-the-other-test-framework>.
 
 ### Paste generated step definitions
 
