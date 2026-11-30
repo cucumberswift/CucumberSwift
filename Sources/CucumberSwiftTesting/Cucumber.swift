@@ -41,11 +41,19 @@ public final class Cucumber {
         var starting: Task<Void, Never>?
         /// Why a `BeforeFeature` hook threw, until the feature's first scenario reports it on its first step.
         var startFailure: String?
+        /// The issues a `BeforeFeature` hook recorded, such as a failed `#expect`, until the feature's first
+        /// scenario reports them on its first step.
+        var startIssues = [String]()
         init(_ feature: Feature) { self.feature = feature }
 
         func takeStartFailure() -> String? {
             defer { startFailure = nil }
             return startFailure
+        }
+
+        func takeStartIssues() -> [String] {
+            defer { startIssues.removeAll() }
+            return startIssues
         }
     }
 
@@ -57,6 +65,8 @@ public final class Cucumber {
         let startDate = Date()
         let record = IssueRecord()
         var nextStep = 0
+        /// The issues a `BeforeFeature` hook recorded, which fail the scenario's first step.
+        var firstStepIssues = [String]()
         var isFailed = false
         /// Whether a step or a hook failed, or a step skipped the scenario, so that the later steps don't run.
         var isStopped = false
@@ -258,6 +268,7 @@ public final class Cucumber {
         // BeforeFeature and BeforeScenario hooks fail the scenario's first step in XCTest, which is the current
         // step while they run, and the later steps are skipped.
         let featureHookFailure = featureRun.takeStartFailure()
+        progress.firstStepIssues = featureRun.takeStartIssues()
         recordScopeFailure(of: progress)
         let scenarioHookFailure = progress.isScopeFailed ? nil
             : await runHooks(beforeScenarioHooks, with: scenario, at: scenario.location, in: file, record: progress.record)
@@ -273,7 +284,8 @@ public final class Cucumber {
         let step = progress.scenario.steps[progress.nextStep]
         progress.nextStep += 1
         let dslStep = progress.gherkin.dslID.flatMap { dsl.steps[$0] }?[progress.nextStep - 1]
-        let outcome = await run(step, in: progress.gherkin.file, dslStep: dslStep)
+        let hookIssues = progress.nextStep == 1 ? progress.firstStepIssues : []
+        let outcome = await run(step, in: progress.gherkin.file, dslStep: dslStep, hookIssues: hookIssues)
         // As with CucumberSwift, a scenario and its feature fail when a step or a hook does: XCTest fails the
         // step that is current when the hook fails.
         if outcome.isStepFailed { progress.isFailed = true }
@@ -366,12 +378,17 @@ public final class Cucumber {
         openFeature = run
         let startDate = Date()
         run.startDate = startDate
+        // As in XCTest, where the first step is the current one while the hooks run, an issue a hook records,
+        // such as a failed `#expect`, is at that step's line. A step of the Swift DSL is in a Swift file, so
+        // there it stays at the feature's line.
+        let firstStep = scenario.dslID == nil ? scenario.steps.first.map { Location(line: $0.line, column: $0.column) } : nil
         // The hooks get the feature, not the first scenario, and set the running location themselves.
         run.starting = Task { @MainActor [self] in
             if let open, open !== run { await finish(open) }
             // As with CucumberSwift, the hooks run before the observers hear the feature started.
             let record = IssueRecord()
-            run.startFailure = await runHooks(beforeFeatureHooks, with: run.feature, at: run.feature.location, in: run.feature.sourcePath, record: record)
+            run.startFailure = await runHooks(beforeFeatureHooks, with: run.feature, at: firstStep ?? run.feature.location, in: run.feature.sourcePath, record: record)
+            run.startIssues = record.messages
             if run.startFailure != nil || !record.messages.isEmpty {
                 run.isFailed = true
             }
@@ -418,7 +435,9 @@ public final class Cucumber {
 
     /// Runs one step, and tells the observers. Returns how it ended, and whether the scenario's later steps
     /// run: not after a step that is undefined, ambiguous, threw or recorded an issue, such as a failed `#expect`.
-    private func run(_ step: Step, in featureFile: String, dslStep: DSLStep?) async -> StepOutcome {
+    /// `hookIssues` are issues a `BeforeFeature` hook recorded: they fail the step, but it still runs, as
+    /// XCTest fails the step that is current when the hook records them.
+    private func run(_ step: Step, in featureFile: String, dslStep: DSLStep?, hookIssues: [String] = []) async -> StepOutcome {
         // A step of the Swift DSL is where it is written, which can be another file than its feature's.
         let file = dslStep?.file ?? featureFile
         let location = Self.sourceLocation(file, step.location)
@@ -450,24 +469,14 @@ public final class Cucumber {
         let ran = "\(step.keywordName) \(step.match)"
         let record = IssueRecord()
         let beforeRecord = IssueRecord()
+        hookIssues.forEach(beforeRecord.add)
         let afterRecord = IssueRecord()
         // As with CucumberSwift, a step's AfterStep hooks run even when a BeforeStep hook failed, which
         // skips the step itself.
         var failure = await runHooks(beforeStepHooks, with: step, at: step.location, in: file, step: ran, record: beforeRecord)
         var skipReason: String?
         if failure == nil {
-            do {
-                try await RunningLocation.$current.withValue(.init(location: location, step: ran, record: record, scenario: step.scenario)) {
-                    try await runWithTimeout(record: record, continuesAfterFailure: dslStep?.continuesAfterFailure) { try await body(step) }
-                }
-            } catch let error where Self.skipReason(of: error) != nil {
-                // A step that throws `XCTSkip` or calls `Test.cancel` skips the rest of its scenario, as
-                // `XCTSkip` does in CucumberSwift, and doesn't fail.
-                skipReason = Self.skipReason(of: error)
-            } catch {
-                if !Self.isAlreadyRecorded(error) { Issue.record(error, Comment(rawValue: ran), sourceLocation: location) }
-                failure = Self.describe(error)
-            }
+            (failure, skipReason) = await runBody(body, of: step, at: location, step: ran, record: record, dslStep: dslStep)
         }
         // The step's result goes to the observers before its AfterStep hooks run, as in XCTest: a failure in
         // those fails the scenario and its feature, and skips the later steps, but the step was reported.
@@ -506,6 +515,28 @@ extension Cucumber {
         guard String(reflecting: type(of: error)) == "Testing.SkipInfo" else { return nil }
         let comment = Mirror(reflecting: error).children.first { $0.label == "comment" }?.value as? Comment
         return comment?.rawValue ?? "Skipped"
+    }
+
+    /// Runs a step's body. Returns why it failed, if it threw, or why it skipped its scenario.
+    private func runBody(_ body: @escaping @MainActor (Step) async throws -> Void,
+                         of step: Step,
+                         at location: SourceLocation,
+                         step ran: String,
+                         record: IssueRecord,
+                         dslStep: DSLStep?) async -> (failure: String?, skipReason: String?) {
+        do {
+            try await RunningLocation.$current.withValue(.init(location: location, step: ran, record: record, scenario: step.scenario)) {
+                try await runWithTimeout(record: record, continuesAfterFailure: dslStep?.continuesAfterFailure) { try await body(step) }
+            }
+        } catch let error where Self.skipReason(of: error) != nil {
+            // A step that throws `XCTSkip` or calls `Test.cancel` skips the rest of its scenario, as
+            // `XCTSkip` does in CucumberSwift, and doesn't fail.
+            return (nil, Self.skipReason(of: error))
+        } catch {
+            if !Self.isAlreadyRecorded(error) { Issue.record(error, Comment(rawValue: ran), sourceLocation: location) }
+            return (Self.describe(error), nil)
+        }
+        return (nil, nil)
     }
 
     /// Reports the running test case as skipped, with the reason. A step's `Test.cancel` has already
