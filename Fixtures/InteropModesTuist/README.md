@@ -13,6 +13,7 @@ XCTest assertion, and the next step prints the interop mode it ran with. `LintCh
 - `limited` reports it as a warning, which stays on the test. The step passes, and the next step runs and
   prints `limited` (`expected-output`).
 
-`swift test` never shows the Swift Testing runner a failed `XCTAssert`, so this fixture runs with `xcodebuild`.
-It needs Xcode 26 or later, and the Tuist version pinned in `.mise.toml`. Run every fixture with
+With Xcode 26.6, `swift test` never shows the Swift Testing runner a failed `XCTAssert`, so this fixture runs with
+`xcodebuild`. It needs Xcode 26.4 or later, the first Xcode with XCTest's interop mode, and the Tuist version pinned
+in `.mise.toml`. Run every fixture with
 `mise run test-fixtures`.

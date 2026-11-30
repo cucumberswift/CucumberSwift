@@ -16,8 +16,8 @@ Each target has the same two files:
   (XCTest runner only), and Swift Testing's `#expect`, `#require` and `Issue.record`. Each runner fails that step
   once, with one issue for a failed `try #require`, and skips the next one. The `environment` file sets
   `SWIFT_TESTING_XCTEST_INTEROP_MODE=complete`, which a Swift Testing assertion needs to fail an XCTest step.
-  Under `swift test` the Swift Testing runner never sees a failed `XCTAssert`, so `InteropModesTuist` checks
-  that with `xcodebuild`.
+  Under `swift test` with Xcode 26.6, the Swift Testing runner never sees a failed `XCTAssert`, so
+  `InteropModesTuist` checks that with `xcodebuild`.
 
 Each target also has a `StepDefinitions.swift` with two step definitions whose regular expression doesn't
 compile, one in a `String` and one a Cucumber expression with anchors. Each runner fails at their lines there,
