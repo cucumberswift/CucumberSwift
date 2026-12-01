@@ -13,6 +13,10 @@ import MachO
 
 // Not with 32-bit pointers, as on watchOS devices (arm64_32): their images are 32-bit Mach-O, which this code doesn't
 // read, and MachO's functions take a 32-bit header there. A watchOS Simulator is arm64, so it is covered.
+// The condition is the pointer width, not `arch(arm64_32)`: with `!arch(arm64_32)` on these lines, the Swift
+// Package Index's build for generic/platform=watchOS (Xcode 26.4) still failed with the same error in the same
+// code (#625), and with `_pointerBitWidth(_64)` it succeeded. This file doesn't show why the architecture check
+// misses, so don't change the condition back without building for generic/platform=watchOS.
 #if canImport(MachO) && _pointerBitWidth(_64)
 /// Reads a loaded 64-bit Mach-O image: its sections, its UUID, and the private symbols in its symbol
 /// table, which `dlsym` can't find.
