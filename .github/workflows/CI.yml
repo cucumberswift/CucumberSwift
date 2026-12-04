@@ -32,6 +32,19 @@ name: CI
 # the parallel tests too (version_commit; #400). A push to main with no passing
 # queue run, such as an admin's direct push, and pushes to support/N.x, nightly
 # and manual runs run everything.
+#
+# The merge queue itself skips the jobs the pull request's own run already
+# passed on the same tree (#639). When main hasn't moved since the pull request
+# was last updated, the queue's commit has the same tree as the pull request's
+# head, so queue_checked.py looks up that head's pull_request run of this
+# workflow. If it passed, the script lists the jobs that passed in it
+# (pr_passed), and each of those jobs skips in the queue, as do those entries of
+# the Carthage, Catalyst, Bazel and fixture matrices. The jobs that run only
+# outside pull requests, such as the Xcode 16 variants and the oldest Bazel,
+# never pass there, so they still run, and so does a job the pull request
+# skipped, such as the mutation testing fixture. A queue commit with another
+# tree, because main moved or the queue grouped it behind another entry, runs
+# everything.
 on:
   pull_request:
   merge_group:
@@ -117,7 +130,9 @@ jobs:
   # It also says whether the run changes a DocC catalog (catalog), so that SwiftPM
   # tests compiles the documentation's Swift examples on a run with no code too,
   # whether the parallel tests run (see parallel_tests), and whether a push to main
-  # is a commit the merge queue already checked (queue_checked, see the header).
+  # is a commit the merge queue already checked (queue_checked, see the header),
+  # and in the merge queue, which jobs the pull request's run passed on the same
+  # tree (pr_passed, a JSON list of job names, see the header).
   # Every job but the parallel tests skips on queue_checked; the parallel tests
   # skip on a version commit (version_commit) instead. Like the others, each
   # runs if this job fails. They also skip on a manual run with parallel_only, which
@@ -146,6 +161,7 @@ jobs:
       parallel_smoke: ${{ steps.matrix.outputs.parallel_smoke }}
       queue_checked: ${{ steps.queue.outputs.queue_checked }}
       version_commit: ${{ steps.queue.outputs.version_commit }}
+      pr_passed: ${{ steps.queue.outputs.pr_passed }}
       fixtures: ${{ steps.fixtures.outputs.fixtures }}
       spi_builds: ${{ steps.spi.outputs.spi_builds }}
     steps:
@@ -160,7 +176,7 @@ jobs:
       - name: Decide whether this run changes code
         id: changes
         run: python3 .github/scripts/docs_only.py
-      - name: Decide whether the merge queue already checked this push
+      - name: Decide what the merge queue or the pull request already checked
         id: queue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -245,9 +261,12 @@ jobs:
       # The folders in Fixtures/, as a JSON list, for Fixture tests' matrix: one job each.
       # CarthageXCFramework and CoverageMergePackage are left out, as `mise run test-fixtures` leaves
       # them out: Carthage tests and Coverage merge fixture run them. Read from the commit's tree,
-      # which the sparse checkout has.
+      # which the sparse checkout has. In the merge queue, a fixture whose job passed on the pull
+      # request's run of the same tree is left out too (pr_passed, see the header).
       - name: List the fixtures
         id: fixtures
+        env:
+          PR_PASSED: ${{ steps.queue.outputs.pr_passed }}
         run: |
           fixtures=$(git ls-tree -d --name-only HEAD Fixtures/ | sed 's|^Fixtures/||' | grep -vxE 'CarthageXCFramework|CoverageMergePackage' \
             | python3 -c 'import json, sys; print(json.dumps([line.strip() for line in sys.stdin if line.strip()]))')
@@ -256,6 +275,10 @@ jobs:
             echo "::error::Found no fixtures in Fixtures/"
             exit 1
           fi
+          fixtures=$(FIXTURES="$fixtures" python3 -c 'import json, os
+          passed = set(json.loads(os.environ.get("PR_PASSED") or "[]"))
+          print(json.dumps([f for f in json.loads(os.environ["FIXTURES"]) if f"Fixture tests ({f})" not in passed]))')
+          echo "Fixtures to run: $fixtures"
           echo "fixtures=$fixtures" >> "$GITHUB_OUTPUT"
       # Whether a pull request or a push changes the coverage merge: the code that writes the coverage files and
       # scores them, the cucumberswift-cli tool, its fixture and script, the package manifests or this workflow. Not
@@ -294,7 +317,7 @@ jobs:
   docs:
     name: Docs
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.scripts_only != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.scripts_only != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Docs') && !inputs.parallel_only }}
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
@@ -318,7 +341,7 @@ jobs:
   coverage_no_code:
     name: Coverage (no code)
     needs: changes
-    if: ${{ needs.changes.outputs.no_code == 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ needs.changes.outputs.no_code == 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Coverage (no code)') && !inputs.parallel_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -346,7 +369,7 @@ jobs:
   ios_tests:
     name: iOS tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'iOS tests') && !inputs.parallel_only }}
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -414,7 +437,7 @@ jobs:
   project_checks:
     name: Project checks
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Project checks') && !inputs.parallel_only }}
     runs-on: macos-15
     timeout-minutes: 30
     permissions:
@@ -456,7 +479,7 @@ jobs:
   script_tests:
     name: Script tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Script tests') && !inputs.parallel_only }}
     runs-on: ubuntu-24.04
     # 10, not 5: the last step pulls the Swift image.
     timeout-minutes: 10
@@ -498,7 +521,7 @@ jobs:
   workflow_checks:
     name: Workflow checks
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Workflow checks') && !inputs.parallel_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -594,6 +617,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os":"macos-26","variant":""}]'
+          || contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Carthage tests')
+          && '[{"os":"macos-15","xcode":"16.0","variant":" (Xcode 16)","ios_platform":true,"tuist_developer_dir":"/Applications/Xcode_26.2.app/Contents/Developer"}]'
           || '[{"os":"macos-26","variant":""},{"os":"macos-15","xcode":"16.0","variant":" (Xcode 16)","ios_platform":true,"tuist_developer_dir":"/Applications/Xcode_26.2.app/Contents/Developer"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -705,6 +730,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os":"macos-26","variant":""}]'
+          || contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Catalyst tests')
+          && '[{"os":"macos-15","xcode":"16.0","variant":" (Xcode 16)"}]'
           || '[{"os":"macos-26","variant":""},{"os":"macos-15","xcode":"16.0","variant":" (Xcode 16)"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1126,7 +1153,7 @@ jobs:
   swiftpm_tests:
     name: SwiftPM tests
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.no_code != 'true' || needs.changes.outputs.catalog == 'true') && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && (needs.changes.outputs.no_code != 'true' || needs.changes.outputs.catalog == 'true') && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'SwiftPM tests') && !inputs.parallel_only }}
     runs-on: macos-15
     # Typical runs take 14 to 19 minutes; 30 leaves room for a slow runner (#609).
     timeout-minutes: 30
@@ -1235,7 +1262,7 @@ jobs:
   fixture_test:
     name: Fixture tests (${{ matrix.fixture }})
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && needs.changes.outputs.fixtures != '[]' && !inputs.parallel_only }}
     runs-on: macos-26
     timeout-minutes: 30
     permissions:
@@ -1303,7 +1330,7 @@ jobs:
   swift_6_3_tests:
     name: Swift 6.3 tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Swift 6.3 tests') && !inputs.parallel_only }}
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
@@ -1326,7 +1353,7 @@ jobs:
   coverage_merge_fixture:
     name: Coverage merge fixture
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.coverage_merge == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Coverage merge fixture') && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.coverage_merge == 'true') }}
     runs-on: macos-26
     timeout-minutes: 30
     permissions:
@@ -1360,7 +1387,7 @@ jobs:
   mutation_fixture:
     name: Mutation testing fixture
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mutation_code == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Mutation testing fixture') && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mutation_code == 'true') }}
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -1439,7 +1466,7 @@ jobs:
   fixture_tests:
     name: Fixture tests
     needs: [changes, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture]
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Fixture tests') && !inputs.parallel_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -1470,7 +1497,7 @@ jobs:
   mutation_ios_tests:
     name: Mutation tests (iOS)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mutation_code == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Mutation tests (iOS)') && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mutation_code == 'true') }}
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -1610,6 +1637,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"bazel":"","variant":""}]'
+          || contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Bazel tests')
+          && '[{"bazel":"8.x","variant":" (oldest Bazel)"}]'
           || '[{"bazel":"","variant":""},{"bazel":"8.x","variant":" (oldest Bazel)"}]') }}
     env:
       # The runner's `bazel` is Bazelisk, which runs this version, or .bazelversion.
