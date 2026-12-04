@@ -83,7 +83,7 @@ import release
 
 MAIN = "refs/heads/main"
 # The merge queue's branch for pull request N on main: the number, then main's tip.
-QUEUE_REF = re.compile(r"refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-([0-9a-f]{40}|[0-9a-f]{64})")
+QUEUE_REF = re.compile(r"refs/heads/gh-readonly-queue/main/pr-([1-9]\d*)-([0-9a-f]{40}|[0-9a-f]{64})", re.ASCII)
 # How many pages of jobs to read from a pull request run, 100 a page.
 MAX_JOB_PAGES = 5
 # A run's status until it completes; a completed run has a conclusion instead.
