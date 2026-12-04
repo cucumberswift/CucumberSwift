@@ -204,13 +204,16 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      # The same iOS Simulator run as CI's iOS tests job. CI.yml holds the test count
-      # floor and has checked this commit, so here it only fails a run where no
-      # test ran.
+      # The same iOS Simulator run as CI's iOS tests job, with the destination from
+      # simulator-destination.sh, so it works whatever devices the macos-15 image has.
+      # CI.yml holds the test count floor and has checked this commit, so here it only
+      # fails a run where no test ran.
       - name: Run tests
         env:
           MIN_TESTS: 1
-        run: .github/scripts/xcode-test.sh -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest'
+        run: |
+          destination=$(.github/scripts/simulator-destination.sh "iOS Simulator")
+          .github/scripts/xcode-test.sh -destination "$destination"
 
   # The only job that writes to the repository's code. It runs no project or
   # dependency code: only the release script, git and the gh CLI.
