@@ -216,7 +216,7 @@ The Swift Testing runner can't score scenarios that run at the same time in one 
 
 The Swift Testing runner runs scenarios one at a time while coverage is on, as <doc:Running-Feature-Files-With-Swift-Testing#Run-scenarios-in-parallel> describes. With `auto`, coverage stays off when you turn on parallel testing, and CucumberSwift prints one line that says why. An explicit `true` runs the scenarios one at a time. The XCTest runner is not affected.
 
-A feature whose scenarios run no measured code, such as a UI test whose app runs in another process, gets no coverage or redundancy issue.
+A feature whose scenarios run no measured code has no scores. Its summary says so, and it gets a coverage warning on its `Feature:` line, or on its `Rule:` line for a Rule. A UI test's app runs in another process, so its code is not measured. Your tests' own files are not measured unless `Cucumber.coverageSources` names them, as <doc:#Choose-the-code-to-measure> shows. The warning gives both causes and tells you to set `Cucumber.coverageSources`. A run in which no scenario ran measured code also prints one line at its end with both causes. To turn the warning off, set both coverage levels to `.off`, or `CUCUMBER_COVERAGE` to `NO`.
 
 The warnings need Xcode 26 with XCTest. With an earlier version, CucumberSwift prints each warning instead, and still records the errors.
 

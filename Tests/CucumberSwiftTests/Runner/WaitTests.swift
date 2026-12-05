@@ -46,7 +46,14 @@ class WaitTests: XCTestCase {
 
     override func setUpWithError() throws {
         Self.resetCucumber()
-        addTeardownBlock { Self.resetCucumber() }
+        // These tests count the issues a scenario records. In a build with code coverage on, the coverage reporter would
+        // add a warning that their scenarios ran no measured code (#638).
+        let reporters = Cucumber.shared.reporters
+        Cucumber.shared.reporters = reporters.filter { !($0 is CoverageReporter) }
+        addTeardownBlock {
+            Self.resetCucumber()
+            Cucumber.shared.reporters = reporters
+        }
     }
 
     // While the scenario runs, keep the failures its steps record, and tell CucumberSwift about them as
