@@ -81,7 +81,6 @@ final class CoverageReportTests: XCTestCase {
         var settings = Self.coverageOnly
         settings.errorLevel = .off
         settings.warningLevel = .off
-        settings.errorLevel = 50
         XCTAssertEqual(report([0], settings: settings).issues(file: file, line: 1, subject: "Feature"), [])
     }
 
