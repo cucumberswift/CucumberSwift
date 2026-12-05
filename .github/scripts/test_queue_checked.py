@@ -344,6 +344,16 @@ MERGE_GROUP = {
 }
 
 
+RUN_BASE = "ba5e0000" + "7" * 32
+
+
+def pr_run(run_id=PR_RUN, base=RUN_BASE, number=PR_NUMBER, **changes):
+    """A pull_request run on PR_HEAD that merged it with `base`, as the API lists it."""
+    entry = {**run(head_sha=PR_HEAD, event="pull_request", run_id=run_id, **changes)}
+    entry["pull_requests"] = [] if base is None else [{"number": number, "base": {"sha": base}}]
+    return entry
+
+
 def job(name, conclusion="success"):
     return {"name": name, "conclusion": conclusion}
 
@@ -371,8 +381,8 @@ def queue_entry(tree=TREE, head_tree=TREE, parents=(PARENT_SHA,), compare="ahead
         f"{REPO}/git/commits/{SHA}": {"tree": {"sha": tree}, "parents": [{"sha": p} for p in parents]},
         f"{REPO}/git/commits/{PR_HEAD}": {"tree": {"sha": head_tree}, "parents": [{"sha": GRANDPARENT_SHA}]},
         f"{REPO}/compare/{PARENT_SHA}...{PR_HEAD}": {"status": compare},
-        pr_runs_path(): {"workflow_runs": [run(head_sha=PR_HEAD, event="pull_request", run_id=PR_RUN)]
-                         if pr_runs is None else pr_runs},
+        f"{REPO}/compare/{RUN_BASE}...{PR_HEAD}": {"status": "ahead"},
+        pr_runs_path(): {"workflow_runs": [pr_run()] if pr_runs is None else pr_runs},
         jobs_path(): {"total_count": len(JOBS if jobs is None else jobs), "jobs": JOBS if jobs is None else jobs},
     }
     routes.update(extra_routes or {})
@@ -436,11 +446,11 @@ class PullRequestPassedTests(unittest.TestCase):
                 self.assertEqual(names, [])
 
     def test_a_pull_request_run_that_failed_or_is_still_running_runs_everything(self):
-        for other in [run(head_sha=PR_HEAD, event="pull_request", conclusion="failure"),
-                      run(head_sha=PR_HEAD, event="pull_request", conclusion="cancelled"),
-                      run(head_sha=PR_HEAD, event="pull_request", conclusion=None, status="in_progress"),
-                      run(head_sha=PR_HEAD, event="pull_request", conclusion=None, status="queued"),
-                      run(head_sha=PR_HEAD, event="pull_request", conclusion=None, status="completed"),
+        for other in [pr_run(conclusion="failure"),
+                      pr_run(conclusion="cancelled"),
+                      pr_run(conclusion=None, status="in_progress"),
+                      pr_run(conclusion=None, status="queued"),
+                      pr_run(conclusion=None, status="completed"),
                       run(head_sha=OTHER_SHA, event="pull_request"),
                       run(head_sha=PR_HEAD, event="merge_group"),
                       run(head_sha=PR_HEAD, event="push"),
@@ -449,17 +459,46 @@ class PullRequestPassedTests(unittest.TestCase):
                 api = queue_entry(pr_runs=[other])
                 names, output = passed(MERGE_GROUP, api)
                 self.assertEqual(names, [])
-                self.assertIn("has passed: the full CI runs", output)
+                self.assertIn("has not passed", output)
                 self.assertNotIn(jobs_path(), api.paths)
 
-    def test_the_newest_passing_pull_request_run_is_read(self):
-        api = queue_entry(pr_runs=[run(head_sha=PR_HEAD, event="pull_request", run_id=PR_RUN - 5),
-                                   run(head_sha=PR_HEAD, event="pull_request", run_id=PR_RUN),
-                                   run(head_sha=PR_HEAD, event="pull_request", run_id=PR_RUN + 5,
-                                       conclusion="failure")])
+    def test_a_newer_run_that_failed_or_is_still_going_beats_an_older_success(self):
+        for newer in [pr_run(run_id=PR_RUN + 5, conclusion="failure"),
+                      pr_run(run_id=PR_RUN + 5, conclusion=None, status="in_progress")]:
+            with self.subTest(newer=newer):
+                api = queue_entry(pr_runs=[pr_run(), newer])
+                names, _ = passed(MERGE_GROUP, api)
+                self.assertEqual(names, [])
+                self.assertNotIn(jobs_path(), api.paths)
+
+    def test_the_newest_run_is_the_one_read_when_it_passed(self):
+        newest = PR_RUN + 5
+        api = queue_entry(pr_runs=[pr_run(run_id=PR_RUN - 5, conclusion="failure"), pr_run(),
+                                   pr_run(run_id=newest)],
+                          extra_routes={jobs_path(newest): {"total_count": 1, "jobs": [job("iOS tests")]}})
         names, _ = passed(MERGE_GROUP, api)
-        self.assertIn("iOS tests", names)
-        self.assertIn(jobs_path(), api.paths)
+        self.assertEqual(names, ["iOS tests"])
+
+    def test_a_run_that_merged_the_head_with_a_base_it_does_not_contain_runs_everything(self):
+        # The pull request targeted a support branch when the run started, so
+        # the run tested the head merged with that branch's files.
+        for status in ["behind", "diverged", None]:
+            with self.subTest(status=status):
+                api = queue_entry(extra_routes={f"{REPO}/compare/{RUN_BASE}...{PR_HEAD}": {"status": status}})
+                names, output = passed(MERGE_GROUP, api)
+                self.assertEqual(names, [])
+                self.assertIn("does not contain", output)
+                self.assertNotIn(jobs_path(), api.paths)
+
+    def test_a_run_that_records_no_base_for_the_pull_request_runs_everything(self):
+        for newest in [pr_run(base=None), pr_run(number=PR_NUMBER + 1),
+                       {**pr_run(), "pull_requests": None},
+                       {**pr_run(), "pull_requests": [{"number": PR_NUMBER, "base": {"sha": "x"}}]}]:
+            with self.subTest(newest=newest):
+                api = queue_entry(pr_runs=[newest])
+                names, output = passed(MERGE_GROUP, api)
+                self.assertEqual(names, [])
+                self.assertIn("records no base", output)
 
     def test_jobs_are_read_page_by_page(self):
         first = [job(f"Fixture tests (F{i})") for i in range(100)]

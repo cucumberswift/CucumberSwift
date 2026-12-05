@@ -54,7 +54,10 @@ runs. It counts only when all of these hold:
     this tree. A grouped entry builds on the entry ahead of it, which the head
     doesn't contain, and a pull request behind main has a different tree, so
     both run everything;
-  - a pull_request run of this workflow on that head completed with success.
+  - the newest pull_request run of this workflow on that head completed with
+    success, and the base it merged the head with (the run's pull_requests
+    entry) is an ancestor of the head: a pull request retargeted from a
+    support branch was tested with that branch's files.
 
 Its jobs' names are read from that run's latest attempt.
 
@@ -235,9 +238,25 @@ def tree_of(repository, sha, api):
     return tree["sha"], [parent.get("sha") if isinstance(parent, dict) else None for parent in parents]
 
 
-def passing_pull_request_run(repository, workflow, sha, api):
-    """The id of the newest pull_request run of this workflow on `sha` that
-    completed with success, or None."""
+def run_base(run, number):
+    """The commit that `run` merged the pull request's head with: the base the
+    run records for pull request `number`, or None if it records none (a pull
+    request from a fork has no entry)."""
+    for pull in run.get("pull_requests") or []:
+        base = pull.get("base") if isinstance(pull, dict) else None
+        if isinstance(pull, dict) and pull.get("number") == number and isinstance(base, dict) \
+                and COMMIT_SHA.fullmatch(str(base.get("sha"))):
+            return base["sha"]
+    return None
+
+
+def passing_pull_request_run(repository, workflow, sha, number, api):
+    """The id of the newest pull_request run of this workflow on `sha`, if it
+    completed with success and tested the head on a base that the head
+    contains, else None. An older success doesn't count behind a newer run that
+    failed or is still going. The run tested the head merged with its base at
+    the time, so a base the head doesn't contain (the PR was retargeted from a
+    support branch) means it tested another tree than the head's."""
     response = api(
         f"repos/{repository}/actions/workflows/{workflow}/runs"
         f"?head_sha={sha}&event=pull_request&per_page=100"
@@ -245,17 +264,28 @@ def passing_pull_request_run(repository, workflow, sha, api):
     runs = response.get("workflow_runs") if isinstance(response, dict) else None
     if not isinstance(runs, list):
         raise QueueLookupError("the response has no workflow_runs")
-    passed = [
-        run.get("id")
-        for run in runs
+    ours = [
+        run for run in runs
         if isinstance(run, dict)
         and run.get("head_sha") == sha
         and run.get("event") == "pull_request"
-        and run.get("status") == "completed"
-        and run.get("conclusion") == "success"
         and isinstance(run.get("id"), int)
     ]
-    return max(passed) if passed else None
+    if not ours:
+        return None
+    newest = max(ours, key=lambda run: run["id"])
+    if newest.get("status") != "completed" or newest.get("conclusion") != "success":
+        return None
+    base = run_base(newest, int(number))
+    if base is None:
+        print(f"Run {newest['id']} records no base for pull request {number}.")
+        return None
+    status = api(f"repos/{repository}/compare/{base}...{sha}")
+    status = status.get("status") if isinstance(status, dict) else None
+    if status not in ("ahead", "identical"):
+        print(f"Run {newest['id']} merged the head with {base}, which the head does not contain ({status}).")
+        return None
+    return newest["id"]
 
 
 def passed_jobs(repository, run_id, api):
@@ -314,9 +344,9 @@ def pull_request_passed(environ, api=gh_api):
             print(f"Pull request {number}'s head {head_sha} does not contain the queue's base {parents[0]} "
                   f"({status}): the full CI runs.")
             return []
-        run_id = passing_pull_request_run(repository, workflow, head_sha, api)
+        run_id = passing_pull_request_run(repository, workflow, head_sha, number, api)
         if run_id is None:
-            print(f"No pull_request run of {workflow} on {head_sha} has passed: the full CI runs.")
+            print(f"The newest pull_request run of {workflow} on {head_sha} has not passed on a base the head contains: the full CI runs.")
             return []
         names = passed_jobs(repository, run_id, api)
     except QueueLookupError as error:

@@ -341,7 +341,7 @@ jobs:
   coverage_no_code:
     name: Coverage (no code)
     needs: changes
-    if: ${{ needs.changes.outputs.no_code == 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Coverage (no code)') && !inputs.parallel_only }}
+    if: ${{ needs.changes.outputs.no_code == 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
