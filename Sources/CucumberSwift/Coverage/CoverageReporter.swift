@@ -66,6 +66,8 @@ final class CoverageReporter: CucumberTestObserver {
         let manifest = recorder.writeManifest()
         if let problem = recorder.manifest.problem ?? recorder.manifest.scoresProblem.map({ "No scores: \($0)." }) {
             output("CucumberSwift coverage: \(problem)")
+        } else if recorder.manifest.ranNoMeasuredCode {
+            output(CoverageReport.noMeasuredCodeMessage(sources: readSettings.sources))
         }
         if let manifest {
             output("CucumberSwift coverage: \(recorder.manifest.scenarios.count) scenarios in \(manifest.deletingLastPathComponent().path)")

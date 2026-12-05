@@ -152,6 +152,43 @@ final class CoverageReporterTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: recorder.folder.appendingPathComponent("manifest.json").path))
     }
 
+    // A run whose scenarios ran no measured code passed every check without a word (#638).
+    func testARunWhoseScenariosRanNoMeasuredCodePrintsTheCauseAndWhatToSet() throws {
+        try XCTSkipIf(ProfileCounters.loaded().binaries.isEmpty, "This bundle wasn't built with code coverage.")
+        let path = folder.path
+        var settings = CoverageSettings()
+        settings.sources = ["NoSuchFolder-638"]
+        var printed = [String]()
+        var issues = [CoverageIssue]()
+        let reporter = CoverageReporter(isEnabled: { true },
+                                        coveragePath: { path },
+                                        settings: { settings },
+                                        record: { issues.append($0) },
+                                        output: { printed.append($0) })
+        try run(reporter)
+        let recorder = try XCTUnwrap(reporter.recorder)
+        XCTAssertTrue(recorder.manifest.ranNoMeasuredCode)
+        XCTAssertTrue(printed.contains("CucumberSwift coverage: Greeting: its scenarios ran no measured code, so it has no scores"), "\(printed)")
+        XCTAssertTrue(printed.contains(CoverageReport.noMeasuredCodeMessage(sources: ["NoSuchFolder-638"])), "\(printed)")
+        XCTAssertEqual(issues.map(\.severity), [.warning])
+        XCTAssertTrue(issues.first?.message.hasPrefix("Feature coverage: its scenarios ran no measured code") == true)
+    }
+
+    func testARunWhoseScenariosRanMeasuredCodeDoesNotSayItRanNone() {
+        let ran = CoverageManifest.ScenarioCoverage(regions: [4], backgroundRegions: [], steps: [], group: "line 3")
+        var scenario = CoverageManifest.ScenarioRecord(feature: "f", featureName: "F", line: 3, name: "S", tags: [], profiles: [], coverage: ran)
+        var manifest = CoverageManifest(run: "r", startDate: Date(), binaries: [], scenarios: [scenario], measured: [])
+        XCTAssertFalse(manifest.ranNoMeasuredCode)
+        scenario.coverage?.regions = []
+        manifest.scenarios = [scenario]
+        XCTAssertTrue(manifest.ranNoMeasuredCode)
+        manifest.measured = nil
+        XCTAssertFalse(manifest.ranNoMeasuredCode, "A run that measures no code at all says why with its scores problem.")
+        manifest.measured = []
+        manifest.scenarios = []
+        XCTAssertFalse(manifest.ranNoMeasuredCode, "A run with no scenario has nothing to say.")
+    }
+
     func testARunWhoseFolderIsGoneEndsWithoutAManifest() throws {
         let path = folder.path
         let reporter = CoverageReporter(isEnabled: { true }, coveragePath: { path }, counters: { ProfileCounters(binaries: []) })
