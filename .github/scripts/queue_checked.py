@@ -38,6 +38,29 @@ Anything else, such as a push straight to main with no queue run, a failed or
 cancelled queue run, another event or branch, or any error looking it up, counts
 as not checked, and CI runs everything as before.
 
+A merge_group run skips the jobs that the pull request's own CI run already
+passed on the same tree (#639). The queue builds its commit for pull request N
+on gh-readonly-queue/main/pr-N-<base>, and when main hasn't moved since the pull
+request's last update, that commit has the same tree as the pull request's head.
+The jobs it skips are the ones that passed (`pr_passed`, a JSON list of job
+names); a job that was skipped on the pull request, such as an Xcode 16 job,
+runs. It counts only when all of these hold:
+
+  - the run is a merge_group run on gh-readonly-queue/main/pr-N-<base>;
+  - the queue's commit has one parent, which is an ancestor of the pull
+    request's head (or is it), and the same tree as that head. The parent is
+    main's tip, and main only moves forward, so the base the pull request run
+    merged its head with was an ancestor of the head too, and that run tested
+    this tree. A grouped entry builds on the entry ahead of it, which the head
+    doesn't contain, and a pull request behind main has a different tree, so
+    both run everything;
+  - the newest pull_request run of this workflow on that head completed with
+    success, and the base it merged the head with (the run's pull_requests
+    entry) is an ancestor of the head: a pull request retargeted from a
+    support branch was tested with that branch's files.
+
+Its jobs' names are read from that run's latest attempt.
+
 Run from the repository root, in a GitHub Actions job whose token can read
 Actions (`actions: read`):
 
@@ -46,7 +69,8 @@ Actions (`actions: read`):
 It reads GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY and
 GITHUB_WORKFLOW_REF, calls the GitHub API with the `gh` CLI (GH_TOKEN), prints
 the decision, and writes `queue_checked` and `version_commit`, each `true` or
-`false`, to GITHUB_OUTPUT.
+`false`, and `pr_passed`, a JSON list of job names (`[]` when nothing is
+skipped), to GITHUB_OUTPUT.
 It exits non-zero only when it cannot write it.
 
 Only the standard library is used.
@@ -61,6 +85,10 @@ import sys
 import release
 
 MAIN = "refs/heads/main"
+# The merge queue's branch for pull request N on main: the number, then main's tip.
+QUEUE_REF = re.compile(r"refs/heads/gh-readonly-queue/main/pr-([1-9]\d*)-([0-9a-f]{40}|[0-9a-f]{64})", re.ASCII)
+# How many pages of jobs to read from a pull request run, 100 a page.
+MAX_JOB_PAGES = 5
 # A run's status until it completes; a completed run has a conclusion instead.
 UNFINISHED = {"queued", "in_progress", "waiting", "pending", "requested"}
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -199,6 +227,137 @@ def checked(repository, workflow, sha, api=gh_api, depth=0):
     return VERSION if checked(repository, workflow, parent, api, depth + 1) else NOT_CHECKED
 
 
+def tree_of(repository, sha, api):
+    """The tree and the parents of commit `sha`."""
+    response = api(f"repos/{repository}/git/commits/{sha}")
+    tree = response.get("tree") if isinstance(response, dict) else None
+    parents = response.get("parents") if isinstance(response, dict) else None
+    if not isinstance(tree, dict) or not COMMIT_SHA.fullmatch(str(tree.get("sha"))) \
+            or not isinstance(parents, list):
+        raise QueueLookupError(f"no tree or parents for {sha}")
+    return tree["sha"], [parent.get("sha") if isinstance(parent, dict) else None for parent in parents]
+
+
+def run_base(run, number):
+    """The commit that `run` merged the pull request's head with: the base the
+    run records for pull request `number`, or None if it records none (a pull
+    request from a fork has no entry)."""
+    for pull in run.get("pull_requests") or []:
+        base = pull.get("base") if isinstance(pull, dict) else None
+        if isinstance(pull, dict) and pull.get("number") == number and isinstance(base, dict) \
+                and COMMIT_SHA.fullmatch(str(base.get("sha"))):
+            return base["sha"]
+    return None
+
+
+def passing_pull_request_run(repository, workflow, sha, number, api):
+    """The id of the newest pull_request run of this workflow on `sha`, if it
+    completed with success and tested the head on a base that the head
+    contains, else None. An older success doesn't count behind a newer run that
+    failed or is still going. The run tested the head merged with its base at
+    the time, so a base the head doesn't contain (the PR was retargeted from a
+    support branch) means it tested another tree than the head's."""
+    response = api(
+        f"repos/{repository}/actions/workflows/{workflow}/runs"
+        f"?head_sha={sha}&event=pull_request&per_page=100"
+    )
+    runs = response.get("workflow_runs") if isinstance(response, dict) else None
+    if not isinstance(runs, list):
+        raise QueueLookupError("the response has no workflow_runs")
+    ours = [
+        run for run in runs
+        if isinstance(run, dict)
+        and run.get("head_sha") == sha
+        and run.get("event") == "pull_request"
+        and isinstance(run.get("id"), int)
+    ]
+    if not ours:
+        return None
+    newest = max(ours, key=lambda run: run["id"])
+    if newest.get("status") != "completed" or newest.get("conclusion") != "success":
+        return None
+    base = run_base(newest, int(number))
+    if base is None:
+        print(f"Run {newest['id']} records no base for pull request {number}.")
+        return None
+    status = api(f"repos/{repository}/compare/{base}...{sha}")
+    status = status.get("status") if isinstance(status, dict) else None
+    if status not in ("ahead", "identical"):
+        print(f"Run {newest['id']} merged the head with {base}, which the head does not contain ({status}).")
+        return None
+    return newest["id"]
+
+
+def passed_jobs(repository, run_id, api):
+    """The names of the jobs that succeeded in the latest attempt of run `run_id`."""
+    names = []
+    for page in range(1, MAX_JOB_PAGES + 1):
+        response = api(f"repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page={page}")
+        jobs = response.get("jobs") if isinstance(response, dict) else None
+        total = response.get("total_count") if isinstance(response, dict) else None
+        if not isinstance(jobs, list) or not isinstance(total, int):
+            raise QueueLookupError(f"the jobs of run {run_id} could not be read")
+        names += [job.get("name") for job in jobs
+                  if isinstance(job, dict) and job.get("conclusion") == "success"
+                  and isinstance(job.get("name"), str) and job.get("name")]
+        if not jobs or page * 100 >= total:
+            return sorted(set(names))
+    raise QueueLookupError(f"run {run_id} has more than {MAX_JOB_PAGES * 100} jobs")
+
+
+def pull_request_passed(environ, api=gh_api):
+    """The names of the jobs a merge_group run may skip, because the pull
+    request's own CI run passed them on the same tree, printing why. An empty
+    list if none."""
+    if environ.get("GITHUB_EVENT_NAME", "") != "merge_group":
+        return []
+    ref = environ.get("GITHUB_REF", "")
+    sha = environ.get("GITHUB_SHA", "")
+    repository = environ.get("GITHUB_REPOSITORY", "")
+    try:
+        match = QUEUE_REF.fullmatch(ref)
+        if not match:
+            raise QueueLookupError("GITHUB_REF is not a merge queue branch of main")
+        if not COMMIT_SHA.fullmatch(sha):
+            raise QueueLookupError("GITHUB_SHA is not a full commit SHA")
+        if not REPOSITORY.fullmatch(repository):
+            raise QueueLookupError("GITHUB_REPOSITORY is not owner/repo")
+        workflow = workflow_file(environ.get("GITHUB_WORKFLOW_REF", ""))
+        number = match.group(1)
+        pull = api(f"repos/{repository}/pulls/{number}")
+        head = pull.get("head") if isinstance(pull, dict) else None
+        head_sha = head.get("sha") if isinstance(head, dict) else None
+        if not COMMIT_SHA.fullmatch(str(head_sha)):
+            raise QueueLookupError(f"pull request {number} has no head commit")
+        tree, parents = tree_of(repository, sha, api)
+        head_tree, _ = tree_of(repository, head_sha, api)
+        if len(parents) != 1 or not COMMIT_SHA.fullmatch(str(parents[0])):
+            print(f"The queue's commit {sha} does not have exactly one parent: the full CI runs.")
+            return []
+        if tree != head_tree:
+            print(f"The queue's commit {sha} has tree {tree}, and pull request {number}'s head {head_sha} "
+                  f"has tree {head_tree}: main moved, or the queue groups pull requests. The full CI runs.")
+            return []
+        compare = api(f"repos/{repository}/compare/{parents[0]}...{head_sha}")
+        status = compare.get("status") if isinstance(compare, dict) else None
+        if status not in ("ahead", "identical"):
+            print(f"Pull request {number}'s head {head_sha} does not contain the queue's base {parents[0]} "
+                  f"({status}): the full CI runs.")
+            return []
+        run_id = passing_pull_request_run(repository, workflow, head_sha, number, api)
+        if run_id is None:
+            print(f"The newest pull_request run of {workflow} on {head_sha} has not passed on a base the head contains: the full CI runs.")
+            return []
+        names = passed_jobs(repository, run_id, api)
+    except QueueLookupError as error:
+        print(f"::warning::Running the full CI: could not look up the pull request's run ({error}).")
+        return []
+    print(f"The queue's commit {sha} has the same tree as pull request {number}'s head {head_sha}, "
+          f"which run {run_id} of {workflow} passed. The jobs that passed there (pr_passed): "
+          + (", ".join(names) or "none") + ".")
+    return names
+
+
 def decide(environ, api=gh_api):
     """Whether the run's commit already passed the merge queue (QUEUE), or is a
     version commit on one that did (VERSION), printing why. NOT_CHECKED, which is
@@ -206,7 +365,7 @@ def decide(environ, api=gh_api):
     event = environ.get("GITHUB_EVENT_NAME", "")
     ref = environ.get("GITHUB_REF", "")
     if event != "push" or ref != MAIN:
-        print(f"A {event or 'unknown'} run on {ref or 'an unknown ref'} is not a push to main: nothing is skipped.")
+        print(f"A {event or 'unknown'} run on {ref or 'an unknown ref'} is not a push to main: no queue run is looked up.")
         return NOT_CHECKED
     sha = environ.get("GITHUB_SHA", "")
     repository = environ.get("GITHUB_REPOSITORY", "")
@@ -231,13 +390,15 @@ def decide(environ, api=gh_api):
 
 def main():
     result = decide(os.environ)
+    passed = pull_request_passed(os.environ)
     output = os.environ.get("GITHUB_OUTPUT")
     if not output:
         print("::error::GITHUB_OUTPUT is not set.")
         return 1
     with open(output, "a", encoding="utf-8") as handle:
         handle.write(f"queue_checked={'true' if result else 'false'}\n"
-                     f"version_commit={'true' if result == VERSION else 'false'}\n")
+                     f"version_commit={'true' if result == VERSION else 'false'}\n"
+                     f"pr_passed={json.dumps(passed)}\n")
     return 0
 
 
