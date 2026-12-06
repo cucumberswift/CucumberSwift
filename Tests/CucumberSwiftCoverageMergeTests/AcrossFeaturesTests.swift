@@ -120,6 +120,27 @@ final class AcrossFeaturesTests: XCTestCase {
         XCTAssertEqual(lines.last, "Across features: 1 redundant scenario, about 2.0 s of 3.0 s")
     }
 
+    func testAScenarioOutlineWithATaggedExampleIsJudgedByItsOtherExamples() throws {
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "add", regions: [0, 3]),
+            Spec(feature: "B", line: 5, name: "outline", regions: [0], group: "outline"),
+            Spec(feature: "B", line: 6, name: "outline", regions: [1], tags: ["redundant"], group: "outline")
+        )
+        let lines = try output(acrossFeatures: true)
+        XCTAssertEqual(lines.last, "Across features: 1 redundant scenario, about 1.0 s of 3.0 s")
+    }
+
+    func testAScenarioThatScenariosOfOneOtherFeatureCoverTogetherGetsTheWarning() throws {
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "both", regions: [0, 1]),
+            Spec(feature: "B", line: 3, name: "left", regions: [0, 2]),
+            Spec(feature: "B", line: 7, name: "right", regions: [1, 2])
+        )
+        let lines = try output(acrossFeatures: true)
+        XCTAssertEqual(lines.filter { $0.contains("other features") }.count, 1)
+        XCTAssertTrue(lines.contains { $0.hasPrefix("/src/A.feature:3: warning:") && $0.contains("other features") })
+    }
+
     func testAScenarioOutlineWithAnExampleThatNoOtherFeatureCoversGetsNoWarning() throws {
         try writeRun(
             Spec(feature: "A", line: 3, name: "add", regions: [0, 3]),

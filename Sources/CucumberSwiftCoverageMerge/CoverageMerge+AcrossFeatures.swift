@@ -43,9 +43,6 @@ extension CoverageMerge {
                                            group: "\(merged.feature)\u{0}\(scenario.group)")
                 .with(backgroundRegions: scenario.backgroundRegions)
         }
-        let all = ordered.map(namespaced)
-        let redundantEverywhere = CoverageScores.redundancy(of: all, detections: nil).redundantGroups
-
         struct Part: Hashable {
             let feature: String
             let rule: ScenarioRule?
@@ -56,18 +53,26 @@ extension CoverageMerge {
             redundantInPart.formUnion(CoverageScores.redundancy(of: inPart, detections: nil).redundantGroups)
         }
 
-        var findings = [AcrossFeaturesFinding]()
-        var seen = Set<String>()
-        for merged in ordered {
-            let group = namespaced(merged).group
-            guard seen.insert(group).inserted else { continue }
-            let members = ordered.filter { namespaced($0).group == group }
-            guard !members.contains(where: { $0.scenario.isTaggedRedundant }),
-                  redundantEverywhere.contains(group),
-                  !redundantInPart.contains(group) else { continue }
+        // The groups in order, without the examples tagged `@redundant`.
+        var groups = [(key: String, members: [MergedScenario])]()
+        for merged in ordered where !merged.scenario.isTaggedRedundant {
+            let key = namespaced(merged).group
+            if let index = groups.firstIndex(where: { $0.key == key }) {
+                groups[index].members.append(merged)
+            } else {
+                groups.append((key, [merged]))
+            }
+        }
+        // The latest group goes first, so that of groups that run the same code the later one is reported. A group
+        // that is reported, or redundant within its own feature, no longer counts as code that covers another.
+        var excluded = redundantInPart
+        var found = [String: AcrossFeaturesFinding]()
+        for group in groups.reversed() where !redundantInPart.contains(group.key) {
+            let first = group.members[0]
             // A Scenario Outline's examples are judged together, by the code they run all in all.
-            let own = members.reduce(into: Set<Int>()) { $0.formUnion($1.scenario.countedRegions) }
-            let others = ordered.filter { $0.feature != merged.feature && !$0.scenario.isTaggedRedundant }
+            let own = group.members.reduce(into: Set<Int>()) { $0.formUnion($1.scenario.countedRegions) }
+            let others = groups.filter { !excluded.contains($0.key) && $0.members[0].feature != first.feature }
+                .flatMap(\.members)
             let covered = others.reduce(into: Set<Int>()) { $0.formUnion($1.scenario.countedRegions) }
             guard !own.isEmpty, own.isSubset(of: covered) else { continue }
             // The first scenario of another feature that runs the most of this group's code.
@@ -77,10 +82,12 @@ extension CoverageMerge {
                 let shared = own.intersection(other.scenario.countedRegions).count
                 if shared > most { (partner, most) = (other, shared) }
             }
-            findings.append(AcrossFeaturesFinding(scenario: merged,
-                                                  partner: partner,
-                                                  duration: members.reduce(0) { $0 + $1.scenario.duration }))
+            excluded.insert(group.key)
+            found[group.key] = AcrossFeaturesFinding(scenario: first,
+                                                     partner: partner,
+                                                     duration: group.members.reduce(0) { $0 + $1.scenario.duration })
         }
+        let findings = groups.compactMap { found[$0.key] }
         return AcrossFeatures(findings: findings,
                               wastedTime: findings.reduce(0) { $0 + $1.duration },
                               duration: ordered.reduce(0) { $0 + $1.scenario.duration })
