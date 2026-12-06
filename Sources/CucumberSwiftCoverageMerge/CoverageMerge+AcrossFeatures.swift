@@ -26,6 +26,17 @@ extension CoverageMerge {
         let duration: TimeInterval
     }
 
+    /// The first of `others` that runs the most of the code in `own`.
+    private static func partner(for own: Set<Int>, among others: [MergedScenario]) -> MergedScenario {
+        var partner = others[0]
+        var most = -1
+        for other in others {
+            let shared = own.intersection(other.scenario.countedRegions).count
+            if shared > most { (partner, most) = (other, shared) }
+        }
+        return partner
+    }
+
     /// Compares each scenario with the scenarios of every other feature, leaving out the code each ran in its
     /// feature's Background, scenarios tagged `@redundant`, and the scenarios that are redundant within their own
     /// feature or Rule, which that feature's issues report already. A Scenario Outline's examples count as one
@@ -85,17 +96,6 @@ extension CoverageMerge {
         return AcrossFeatures(findings: findings,
                               wastedTime: findings.reduce(0) { $0 + $1.duration },
                               duration: ordered.reduce(0) { $0 + $1.scenario.duration })
-    }
-
-    /// The first of `others` that runs the most of the code in `own`.
-    private static func partner(for own: Set<Int>, among others: [MergedScenario]) -> MergedScenario {
-        var partner = others[0]
-        var most = -1
-        for other in others {
-            let shared = own.intersection(other.scenario.countedRegions).count
-            if shared > most { (partner, most) = (other, shared) }
-        }
-        return partner
     }
 
     /// Prints the warnings and the closing line of the comparison, as `report` prints a feature's issues.
