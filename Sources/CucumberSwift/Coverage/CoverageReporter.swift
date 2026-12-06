@@ -93,6 +93,7 @@ final class CoverageReporter: CucumberTestObserver {
     /// The environment to launch a process with, so that CucumberSwift measures the code it runs, as
     /// `Cucumber.coverageEnvironment(forProcess:binariesIn:)` documents. Empty with coverage off.
     func processEnvironment(name: String, binariesIn folders: [URL]) -> [String: String] {
+        guard isEnabled() else { return [:] }
         startIfNeeded()
         return recorder?.processEnvironment(name: name, binariesIn: folders) ?? [:]
     }
