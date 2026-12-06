@@ -126,8 +126,11 @@ public struct MergedCoverage {
     }
 
     /// Prints each feature's and each Rule's scores and issues as a run prints them. Returns whether an issue is
-    /// an error.
-    public func report(output: (String) -> Void) -> Bool {
-        merge.report(output: output)
+    /// an error. With `acrossFeatures`, it then compares each scenario with the scenarios of the other features,
+    /// and prints a warning for each that they cover, and a closing line. Those warnings are never errors.
+    public func report(acrossFeatures: Bool = false, output: (String) -> Void) -> Bool {
+        let hasError = merge.report(output: output)
+        if acrossFeatures { merge.reportAcrossFeatures(output: output) }
+        return hasError
     }
 }
