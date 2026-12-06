@@ -216,10 +216,11 @@ final class MutationReporterTests: XCTestCase {
         """)
         let feature = try XCTUnwrap(cucumber.features.first)
         let scenario = try XCTUnwrap(feature.scenarios.first)
-        // The XCTest runner announces the hooks first, runs them, then says the scenario started.
-        reporter.willRunBeforeScenarioHooks(for: scenario)
-        XCTAssertTrue(isAdult(30))
-        reporter.didStart(scenario: scenario, at: Date())
+        let step = try XCTUnwrap(scenario.steps.first)
+        cucumber.reporters = [reporter]
+        cucumber.beforeScenarioHooks = [ScenarioHook(priority: nil) { _ in _ = self.isAdult(30) }]
+        // The XCTest runner starts the scenario and runs its BeforeScenario hooks before its first step.
+        cucumber.setupBeforeHooksFor(step)
         reporter.didFinish(scenario: scenario, result: .passed, duration: Measurement(value: 1, unit: UnitDuration.seconds))
         let recorder = try XCTUnwrap(reporter.recorder)
         let ran = recorder.scenarios(of: feature.uri).first?.regions ?? []

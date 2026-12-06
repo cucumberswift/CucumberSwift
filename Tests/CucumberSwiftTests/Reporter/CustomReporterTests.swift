@@ -179,6 +179,27 @@ class CustomReporterTests: XCTestCase {
         XCTAssertEqual(scenarios.last?.steps.count, 4)
     }
 
+    // A scenario starts before its BeforeScenario hooks, as with the Swift Testing runner, so its duration and its
+    // coverage include them (#520).
+    func testAScenarioStartsBeforeItsBeforeScenarioHooksAndItsDurationIncludesThem() {
+        Cucumber.shared.parseIntoFeatures(featureFile)
+        let hookTime = 0.2
+        var events = [String]()
+        var durations = [Double]()
+        BeforeScenario { _ in
+            events.append("hook")
+            Thread.sleep(forTimeInterval: hookTime)
+        }
+        Self.mockObserver.didStartScenario = { _, _ in events.append("started") }
+        Self.mockObserver.didFinishScenario = { _, _, duration in durations.append(duration.converted(to: .seconds).value) }
+
+        Cucumber.shared.executeFeatures()
+
+        XCTAssertEqual(events, ["started", "hook", "started", "hook"])
+        XCTAssertEqual(durations.count, 2)
+        XCTAssertTrue(durations.allSatisfy { $0 >= hookTime }, "\(durations)")
+    }
+
     func testReporterIsToldWhenStepStarts() {
         Cucumber.shared.parseIntoFeatures(featureFile)
         var called = 0
