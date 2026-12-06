@@ -30,7 +30,7 @@ final class AcrossFeaturesTests: XCTestCase {
     }
 
     /// Writes one run with `specs`, which measure one function of 8 regions.
-    private func writeRun(_ specs: [Spec]) throws {
+    private func writeRun(_ specs: Spec...) throws {
         let records = specs.map { spec in
             CoverageManifest.ScenarioRecord(feature: "file:///b.xctest/Features/\(spec.feature).feature",
                                             featureName: spec.feature,
@@ -48,10 +48,19 @@ final class AcrossFeaturesTests: XCTestCase {
                                                             rule: nil,
                                                             ruleLine: nil))
         }
-        let function = CoverageManifest.MeasuredFunction(binary: "MyTests", name: "$sf", readableName: "f()", file: "/src/f.swift",
-                                                         line: 1, regions: 8, spans: nil)
-        let manifest = CoverageManifest(run: "a", startDate: Date(), binaries: [], scenarios: records,
-                                        measured: [function], settings: .init(CoverageSettings()))
+        let function = CoverageManifest.MeasuredFunction(binary: "MyTests",
+                                                         name: "$sf",
+                                                         readableName: "f()",
+                                                         file: "/src/f.swift",
+                                                         line: 1,
+                                                         regions: 8,
+                                                         spans: nil)
+        let manifest = CoverageManifest(run: "a",
+                                        startDate: Date(),
+                                        binaries: [],
+                                        scenarios: records,
+                                        measured: [function],
+                                        settings: .init(CoverageSettings()))
         let run = folder.appendingPathComponent("run-a")
         try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
@@ -66,43 +75,54 @@ final class AcrossFeaturesTests: XCTestCase {
     }
 
     func testAScenarioThatAScenarioInAnotherFeatureCoversGetsTheWarningAndOneWithCodeOfItsOwnGetsNone() throws {
-        try writeRun([Spec(feature: "A", line: 3, name: "add", regions: [0, 1], duration: 2),
-                      Spec(feature: "B", line: 3, name: "add again", regions: [0, 1], duration: 0.5),
-                      Spec(feature: "B", line: 7, name: "own code", regions: [4], duration: 1)])
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "add", regions: [0, 1], duration: 2),
+            Spec(feature: "B", line: 3, name: "add again", regions: [0, 1], duration: 0.5),
+            Spec(feature: "B", line: 7, name: "own code", regions: [4], duration: 1)
+        )
         let lines = try output(acrossFeatures: true)
         let warnings = lines.filter { $0.contains(": warning:") && $0.contains("other features") }
-        XCTAssertEqual(warnings, ["/src/B.feature:3: warning: Scenario \"add again\" runs only code that scenarios of other features run, "
-            + "such as \"add\" (/src/A.feature:3)"])
+        let expected = "/src/B.feature:3: warning: Scenario \"add again\" runs only code that scenarios of other features run, "
+            + "such as \"add\" (/src/A.feature:3)"
+        XCTAssertEqual(warnings, [expected])
         XCTAssertEqual(lines.last, "Across features: 1 redundant scenario, about 0.50 s of 3.5 s")
     }
 
     func testTheBackgroundCodeOfTwoFeaturesIsLeftOutOfTheComparison() throws {
-        try writeRun([Spec(feature: "A", line: 3, name: "one", regions: [7, 0], background: [7]),
-                      Spec(feature: "B", line: 3, name: "two", regions: [7, 1], background: [7])])
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "one", regions: [7, 0], background: [7]),
+            Spec(feature: "B", line: 3, name: "two", regions: [7, 1], background: [7])
+        )
         let lines = try output(acrossFeatures: true)
         XCTAssertFalse(lines.contains { $0.contains("other features") && $0.contains("warning") })
         XCTAssertEqual(lines.last, "Across features: 0 redundant scenarios, about 0.00 s of 2.0 s")
     }
 
     func testAScenarioTaggedRedundantIsNeitherWarnedAboutNorComparedWith() throws {
-        try writeRun([Spec(feature: "A", line: 3, name: "tagged", regions: [0], tags: ["redundant"]),
-                      Spec(feature: "B", line: 3, name: "plain", regions: [0])])
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "tagged", regions: [0], tags: ["redundant"]),
+            Spec(feature: "B", line: 3, name: "plain", regions: [0])
+        )
         let lines = try output(acrossFeatures: true)
         XCTAssertEqual(lines.last, "Across features: 0 redundant scenarios, about 0.00 s of 2.0 s")
     }
 
     func testAScenarioThatIsRedundantWithinItsOwnFeatureIsLeftToThatFeature() throws {
-        try writeRun([Spec(feature: "A", line: 3, name: "first", regions: [0]),
-                      Spec(feature: "B", line: 3, name: "one", regions: [0]),
-                      Spec(feature: "B", line: 7, name: "same", regions: [0])])
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "first", regions: [0]),
+            Spec(feature: "B", line: 3, name: "one", regions: [0]),
+            Spec(feature: "B", line: 7, name: "same", regions: [0])
+        )
         let lines = try output(acrossFeatures: true)
         XCTAssertEqual(lines.filter { $0.contains("other features") }.count, 1)
         XCTAssertEqual(lines.last, "Across features: 1 redundant scenario, about 1.0 s of 3.0 s")
     }
 
     func testWithTheOptionOffTheOutputIsUnchanged() throws {
-        try writeRun([Spec(feature: "A", line: 3, name: "add", regions: [0, 1]),
-                      Spec(feature: "B", line: 3, name: "add again", regions: [0, 1])])
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "add", regions: [0, 1]),
+            Spec(feature: "B", line: 3, name: "add again", regions: [0, 1])
+        )
         let off = try output(acrossFeatures: false)
         let on = try output(acrossFeatures: true)
         XCTAssertEqual(Array(on.prefix(off.count)), off)
@@ -111,8 +131,10 @@ final class AcrossFeaturesTests: XCTestCase {
     }
 
     func testTheOptionNeverMakesTheMergeFail() throws {
-        try writeRun([Spec(feature: "A", line: 3, name: "add", regions: [0]),
-                      Spec(feature: "B", line: 3, name: "add again", regions: [0])])
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "add", regions: [0]),
+            Spec(feature: "B", line: 3, name: "add again", regions: [0])
+        )
         XCTAssertEqual(CoverageCommand.run(arguments: ["merge", "--across-features", folder.path]), 0)
         XCTAssertEqual(CoverageCommand.run(arguments: ["merge", "--nope", folder.path]), 2)
     }
