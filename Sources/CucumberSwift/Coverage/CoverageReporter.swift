@@ -61,6 +61,9 @@ final class CoverageReporter: CucumberTestObserver {
     func testSuiteFinished(at _: Date) {
         guard let recorder else { return }
         let manifest = recorder.writeManifest()
+        for problem in recorder.processProblems {
+            output("CucumberSwift coverage: \(problem)")
+        }
         if let problem = recorder.manifest.problem ?? recorder.manifest.scoresProblem.map({ "No scores: \($0)." }) {
             output("CucumberSwift coverage: \(problem)")
         } else if recorder.manifest.ranNoMeasuredCode {
@@ -75,15 +78,27 @@ final class CoverageReporter: CucumberTestObserver {
         // A feature's scores come from its scenarios, which each start their own measurement.
     }
 
-    func didStart(scenario: Scenario, at _: Date) {
-        if !hasAsked {
-            hasAsked = true
-            let path = coveragePath()
-            if isEnabled(), let folder = CoverageRecorder.coverageFolder(path: path) {
-                readSettings = settings()
-                recorder = CoverageRecorder(coverageFolder: folder, counters: counters(), settings: readSettings, removesEarlierRuns: path == nil)
-            }
+    /// Starts measuring, with coverage on, once the settings are set: when the first scenario starts, or when a test
+    /// asks for ``processEnvironment(name:binariesIn:)`` before it.
+    private func startIfNeeded() {
+        guard !hasAsked else { return }
+        hasAsked = true
+        let path = coveragePath()
+        if isEnabled(), let folder = CoverageRecorder.coverageFolder(path: path) {
+            readSettings = settings()
+            recorder = CoverageRecorder(coverageFolder: folder, counters: counters(), settings: readSettings, removesEarlierRuns: path == nil)
         }
+    }
+
+    /// The environment to launch a process with, so that CucumberSwift measures the code it runs, as
+    /// `Cucumber.coverageEnvironment(forProcess:binariesIn:)` documents. Empty with coverage off.
+    func processEnvironment(name: String, binariesIn folders: [URL]) -> [String: String] {
+        startIfNeeded()
+        return recorder?.processEnvironment(name: name, binariesIn: folders) ?? [:]
+    }
+
+    func didStart(scenario: Scenario, at _: Date) {
+        startIfNeeded()
         finishedSteps = 0
         backgroundStepCount = scenario.backgroundStepCount
         recorder?.scenarioStarted()

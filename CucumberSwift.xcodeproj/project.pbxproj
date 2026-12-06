@@ -32,6 +32,7 @@
 		1B592B8118B6F2FEBA993516 /* TestNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3D20EBD92B249FB1015BAC /* TestNames.swift */; };
 		1C0CA12BED7B2421C5CDA8F0 /* CoverageReportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF86700289175265C30DF623 /* CoverageReportTests.swift */; };
 		1DFC89A88CA651D7722F1469 /* AsyncIsolationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BFC4AC8518624BC6134E5E0 /* AsyncIsolationTests.swift */; };
+		21D35533366B221A3B6A85D0 /* MachFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E83E5C5ED87F20EA2F4F9ECF /* MachFile.swift */; };
 		229F876AC4C77C5E55DDD8A4 /* TestBundleFilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFA411F9AB540661BAE0415 /* TestBundleFilesTests.swift */; };
 		22A8213B548DAA379C6C8732 /* CucumberExpressionStepGenerationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EDD9A3CBACE4E1979CCEED8 /* CucumberExpressionStepGenerationTests.swift */; };
 		24A75AEEBA738F6BE416FF5C /* CucumberStepTest.m in Sources */ = {isa = PBXBuildFile; fileRef = DDF99C78CB4F562429CF2487 /* CucumberStepTest.m */; };
@@ -83,6 +84,7 @@
 		62C155CF9512C77E8676D2A6 /* TestingExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30F41536F7999395E0E2F7EC /* TestingExtensions.swift */; };
 		64B9C1211D231BEA471125E9 /* GeneratedStepDefinitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB31CA8D0415641318CC4C20 /* GeneratedStepDefinitionTests.swift */; };
 		64F2BF5C21CAE2F753F7104A /* CucumberSwiftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF8143BEABD12EB2F83CF388 /* CucumberSwiftTests.swift */; };
+		66B840886F5BBA11DE57E7F8 /* ProcessProfilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56EBD7742FB4912E0257019 /* ProcessProfilesTests.swift */; };
 		67D89FBD1C5A830517CBA32C /* NameHash.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83CA2CC6CA8D6D70A051F167 /* NameHash.swift */; };
 		685500DDBBFC085E5BBAE26D /* FeatureDSL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A61873CC13CDA29724B585F /* FeatureDSL.swift */; };
 		68FCBCEDED212050FCCF77E9 /* FeatureHook.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE716D4307D80176A0335D18 /* FeatureHook.swift */; };
@@ -107,6 +109,7 @@
 		763509E919BF7A1A13286EA3 /* CoverageMergeRunsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1521CA749BA926E5FBEBA501 /* CoverageMergeRunsTests.swift */; };
 		77410F4C3ECFAA83DEA446CA /* StepKeywordLanguageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B7D2C61BF46E431E78CE145 /* StepKeywordLanguageTests.swift */; };
 		77CB7A905ABF48CB23EB9DF9 /* TableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 409E110CAE7DC4BBCD9A50DA /* TableTests.swift */; };
+		7897544F599C7E201AF7381A /* ProcessProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D19DAD60B1024C2D54C3D59 /* ProcessProfiles.swift */; };
 		79402EFFA296F356FD73556E /* Languages.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1AB12509F1C5B1BA356ED24 /* Languages.swift */; };
 		79F283AFD904F44B71ADB6FE /* MightEqualOperatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81A88E41DDD343049CA6970 /* MightEqualOperatorTests.swift */; };
 		7A8947F876323F92020B9311 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7DC264A5553551E1D8FBB53B /* XCTest.framework */; };
@@ -317,6 +320,7 @@
 		2ADF912DAC05C2E2AFA648EB /* AsyncStepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncStepTests.swift; sourceTree = "<group>"; };
 		2C6AD0750E2501E709CA8DD2 /* GeneratedStepDefinitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedStepDefinitions.swift; sourceTree = "<group>"; };
 		2CFD515A4F176B7208088254 /* AnchoredExpressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnchoredExpressionTests.swift; sourceTree = "<group>"; };
+		2D19DAD60B1024C2D54C3D59 /* ProcessProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessProfiles.swift; sourceTree = "<group>"; };
 		30EDFE8C5E74CC443320B00E /* StepTestCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepTestCase.swift; sourceTree = "<group>"; };
 		30F41536F7999395E0E2F7EC /* TestingExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestingExtensions.swift; sourceTree = "<group>"; };
 		3153EF84A5128E2F35D85956 /* CucumberTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CucumberTestSupport.swift; sourceTree = "<group>"; };
@@ -431,6 +435,7 @@
 		A1468289F8DC67FAA8D3E667 /* Schema.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Schema.json; sourceTree = "<group>"; };
 		A1E962B0C9F7773DEDD0D479 /* ScenarioHook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenarioHook.swift; sourceTree = "<group>"; };
 		A50D39CAA6DB98C72AEAC8D9 /* MisplacedStepDefinition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MisplacedStepDefinition.swift; sourceTree = "<group>"; };
+		A56EBD7742FB4912E0257019 /* ProcessProfilesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessProfilesTests.swift; sourceTree = "<group>"; };
 		A5E2A0F5A3377FF046984D39 /* TestObservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestObservation.swift; sourceTree = "<group>"; };
 		A888E4CDEBB411990843A3F3 /* SequenceExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceExtensions.swift; sourceTree = "<group>"; };
 		A999381D8399BAF2CF7399AC /* ScenarioOutlineScenarios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenarioOutlineScenarios.swift; sourceTree = "<group>"; };
@@ -481,6 +486,7 @@
 		DEAFD150406F4302B5B97893 /* FeatureURICases.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureURICases.swift; sourceTree = "<group>"; };
 		DF8143BEABD12EB2F83CF388 /* CucumberSwiftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CucumberSwiftTests.swift; sourceTree = "<group>"; };
 		E0C44E8CCD702508CECBB73E /* GeneratedTestNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedTestNames.swift; sourceTree = "<group>"; };
+		E83E5C5ED87F20EA2F4F9ECF /* MachFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachFile.swift; sourceTree = "<group>"; };
 		E8EE8DF3A065A5AC4AC8AA5E /* DSLScenarioOutline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSLScenarioOutline.swift; sourceTree = "<group>"; };
 		EA17FB3C914F0338057D582D /* GeneratedBareSlashStepDefinitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedBareSlashStepDefinitions.swift; sourceTree = "<group>"; };
 		EA454CA88F99BB9AC7E04124 /* Hook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hook.swift; sourceTree = "<group>"; };
@@ -696,6 +702,7 @@
 				111B03937F66BCBABA28D7DB /* MutationFindingsTests.swift */,
 				88BD56B92A6BBF893D3C900E /* MutationReporterTests.swift */,
 				55D97A03C4A0FD8CA8D629F0 /* NameHashTests.swift */,
+				A56EBD7742FB4912E0257019 /* ProcessProfilesTests.swift */,
 				1708515FFE0F918DCA844DD0 /* ScenarioListTests.swift */,
 			);
 			path = Coverage;
@@ -869,9 +876,11 @@
 				CB58253B25C6B6E8FC697500 /* CoverageScores.swift */,
 				18AB47FEC3294369E8D42C8B /* CoverageScores+Redundancy.swift */,
 				3A930E74B417411FE5DF6D6C /* CoverageSettings.swift */,
+				E83E5C5ED87F20EA2F4F9ECF /* MachFile.swift */,
 				15FB1702F4ED79EB0A68EF9E /* MutationFindings.swift */,
 				18D36FDABB156D233364CECD /* MutationReport.swift */,
 				83CA2CC6CA8D6D70A051F167 /* NameHash.swift */,
+				2D19DAD60B1024C2D54C3D59 /* ProcessProfiles.swift */,
 				4D9BE903E5CA3025C4EA7703 /* ProfileCounters.swift */,
 				3AC507B4BCA9045EFFD278B8 /* ReadableName.swift */,
 				747EB9C87EC9A2DBD2D4E0B6 /* ScenarioList.swift */,
@@ -1283,6 +1292,7 @@
 				6EE3EA6A19B6D0DACF6AEC67 /* MutationFindingsTests.swift in Sources */,
 				068F3E7EC4EA9DFE20094A60 /* MutationReporterTests.swift in Sources */,
 				0A2BE19210FD3C88E90AEE29 /* NameHashTests.swift in Sources */,
+				66B840886F5BBA11DE57E7F8 /* ProcessProfilesTests.swift in Sources */,
 				69D014FB037B3171AA77854B /* ScenarioListTests.swift in Sources */,
 				64F2BF5C21CAE2F753F7104A /* CucumberSwiftTests.swift in Sources */,
 				74887F8CCC6F73861079A9D9 /* CucumberTests.swift in Sources */,
@@ -1366,9 +1376,11 @@
 				8521AFDC4894BF58ACDFE71A /* CoverageScores+Redundancy.swift in Sources */,
 				EE3449FA21985276BB5E6164 /* CoverageScores.swift in Sources */,
 				FA2C196721AF057964C5B3C4 /* CoverageSettings.swift in Sources */,
+				21D35533366B221A3B6A85D0 /* MachFile.swift in Sources */,
 				DAD628FCA7672CBA804D0139 /* MutationFindings.swift in Sources */,
 				85557D2A401D0E3345FED4CA /* MutationReport.swift in Sources */,
 				67D89FBD1C5A830517CBA32C /* NameHash.swift in Sources */,
+				7897544F599C7E201AF7381A /* ProcessProfiles.swift in Sources */,
 				EEE9E3DE12BE072B0B9383AC /* ProfileCounters.swift in Sources */,
 				0ED9B3749E9C04814FFDC531 /* ReadableName.swift in Sources */,
 				B88B1D9D81170AF1D1134A14 /* ScenarioList.swift in Sources */,

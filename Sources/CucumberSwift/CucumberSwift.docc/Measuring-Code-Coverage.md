@@ -149,6 +149,43 @@ public func setupSteps() {
 
 The environment variable `CUCUMBER_COVERAGE_SOURCES` takes the strings separated by commas.
 
+## Code in another process
+
+CucumberSwift measures the code of a process that your tests launch, such as an app under UI test, or a host app that loads a plugin built with code coverage. Launch the process with the environment that `Cucumber.coverageEnvironment(forProcess:)` returns. In a UI test, add it to the app's launch environment:
+
+@TabNavigator {
+@Tab("Swift Package Manager") {
+<!-- swift-example: steps -->
+```swift
+#Given("the app is running") {
+    let app = XCUIApplication()
+    app.launchEnvironment.merge(Cucumber.coverageEnvironment(forProcess: "MyApp")) { _, new in new }
+    app.launch()
+}
+```
+}
+@Tab("Carthage") {
+<!-- swift-example: steps -->
+```swift
+Given("the app is running") { _, _ in
+    let app = XCUIApplication()
+    app.launchEnvironment.merge(Cucumber.coverageEnvironment(forProcess: "MyApp")) { _, new in new }
+    app.launch()
+}
+```
+}
+}
+
+For a process that you start with `Process`, merge the environment into the process's `environment` in the same way.
+
+Build the code that the process runs with code coverage. The process itself doesn't need code coverage. A host app built without it can load a plugin built with it, and CucumberSwift measures the plugin. Call `coverageEnvironment(forProcess:)` in a step or a hook. It returns an empty environment when coverage is off, and the process then runs with its usual environment.
+
+The environment sets `LLVM_PROFILE_FILE` to a file in the run's `processes` folder, named after the process and its process ID. The binaries in the process that were built with code coverage write their counters to that file while the process runs. CucumberSwift reads the file when each step starts and when it finishes. A process can run for several scenarios. CucumberSwift scores each scenario by the code that the process ran during it, so you don't need to relaunch the process for each scenario.
+
+CucumberSwift finds the process's binaries in the folder that contains the test bundle, and in the folders where Xcode builds the products. Pass any other folder to `binariesIn:`. A binary that isn't in those folders isn't measured, and the run prints a line at its end with the folders it searched.
+
+The scores, the warnings, the files and `cucumberswift-cli coverage merge` include the process's code in the same way as the test process's code. A step's code is the code that the process ran between the step's start and its end. A UI step can return before the app finishes the work that the step started. That work then counts toward the next step, or toward the next scenario after a scenario's last step.
+
 ## Choose where the files go
 
 CucumberSwift also writes each scenario's coverage to a file, for a coverage report of your own, whenever it measures coverage. It writes the files to `_cucumberCoverage` in the documents folder, or in the test's outputs folder under Bazel. On a Simulator, the documents folder is inside the Simulator. Each run first deletes the run folders in that default folder that started more than an hour earlier. Set `CUCUMBER_COVERAGE_PATH`, or `Cucumber.coveragePath`, to a folder you can collect, such as one under your home folder:
@@ -161,7 +198,7 @@ Each run writes a folder of its own, `run-<id>`, in that folder. The runs of a s
 
 ## What a run writes
 
-The run's folder has a `.profraw` file for each scenario and each binary built with code coverage, and a `manifest.json`. A file's name starts with the scenario's position in the run and its line, such as `S0003-L12-MyAppTests.profraw`.
+The run's folder has a `.profraw` file for each scenario and each binary built with code coverage, and a `manifest.json`. A file's name starts with the scenario's position in the run and its line, such as `S0003-L12-MyAppTests.profraw`. A run whose tests launch a process with `Cucumber.coverageEnvironment(forProcess:)` also has a `processes` folder, with one file for each launch.
 
 The manifest lists the binaries, each scenario that ran with its feature, name, line, tags, time and files, and each feature's scores:
 
@@ -218,10 +255,10 @@ The Swift Testing runner can't score scenarios that run at the same time in one 
 
 The Swift Testing runner runs scenarios one at a time while coverage is on, as <doc:Running-Feature-Files-With-Swift-Testing#Run-scenarios-in-parallel> describes. With `auto`, coverage stays off when you turn on parallel testing, and CucumberSwift prints one line that says why. An explicit `true` runs the scenarios one at a time. The XCTest runner is not affected.
 
-A feature whose scenarios run no measured code has no scores. Its summary says so, and it gets a coverage warning on its `Feature:` line, or on its `Rule:` line for a Rule. A UI test's app runs in another process, so its code is not measured. Your tests' own files are not measured unless `Cucumber.coverageSources` names them, as <doc:#Choose-the-code-to-measure> shows. The warning gives both causes and tells you to set `Cucumber.coverageSources`. A run in which no scenario ran measured code also prints one line at its end with both causes. The summary, the warning and that line need scores: with the XCTest runner's parallel testing, or with a build whose coverage map CucumberSwift can't read, the run prints why it has no scores instead. To turn the warning off, set both coverage levels to `.off`, or set `CUCUMBER_COVERAGE` to `NO`. A `Cucumber.coverage = true` in `setupSteps()` overrides `CUCUMBER_COVERAGE`, so set `Cucumber.coverage = false` there instead.
+A feature whose scenarios run no measured code has no scores. Its summary says so, and it gets a coverage warning on its `Feature:` line, or on its `Rule:` line for a Rule. A UI test's app runs in another process, so its code is measured only when the test launches it as <doc:#Code-in-another-process> shows. Your tests' own files are not measured unless `Cucumber.coverageSources` names them, as <doc:#Choose-the-code-to-measure> shows. The warning gives both causes and tells you to set `Cucumber.coverageSources`. A run in which no scenario ran measured code also prints one line at its end with both causes. The summary, the warning and that line need scores: with the XCTest runner's parallel testing, or with a build whose coverage map CucumberSwift can't read, the run prints why it has no scores instead. To turn the warning off, set both coverage levels to `.off`, or set `CUCUMBER_COVERAGE` to `NO`. A `Cucumber.coverage = true` in `setupSteps()` overrides `CUCUMBER_COVERAGE`, so set `Cucumber.coverage = false` there instead.
 
 The XCTest runner prints each warning on the command line with every Xcode version. With Xcode 26 and later it also records each warning in the feature's `Coverage` or `Redundancy` test, because the warning severity of `XCTIssue` needs Xcode 26. With an earlier Xcode, it records only the errors.
 
 CucumberSwift reads version 7 of LLVM's coverage format, the one Xcode 26 writes, and prints the cause when a binary has another. It measures only the binaries built with code coverage, so it doesn't measure a prebuilt framework, such as a closed-source SDK.
 
-CucumberSwift measures the code in the test process only. A UI test runs your app in another process, so the scores and files don't include the app's code. To get the app's coverage, build the app with code coverage, set `LLVM_PROFILE_FILE` in its launch environment, and merge its files with `llvm-profdata`.
+CucumberSwift reads the counters of the binaries loaded in the test process, and of the processes that your tests launch with `Cucumber.coverageEnvironment(forProcess:)` on the same Mac. It doesn't read a process on a device. Without that environment, a UI test's app isn't in CucumberSwift's scores or files, but Xcode's own coverage report for the run includes the app when the test plan gathers coverage for it. With `swift test` or Bazel, nothing collects the coverage of a process that your tests launch. Build it with code coverage, set `LLVM_PROFILE_FILE` in its environment, and merge its files with `llvm-profdata`.

@@ -1,0 +1,75 @@
+//
+//  StepDefinitions.swift
+//  GreeterXCTests
+//
+//  Step definitions run with CucumberSwift and XCTest. They drive the host through its standard input.
+//
+
+import CucumberSwift
+import Foundation
+import XCTest
+
+/// The host, which the first scenario launches, and every scenario sends lines to. It loads the plugin from the
+/// folder that holds the test bundle, where `swift test` builds it.
+@MainActor
+final class GreeterHost {
+    static var running: GreeterHost?
+    private let process = Process()
+    private let input = Pipe()
+    private let output = Pipe()
+    private var buffer = Data()
+
+    init(environment: [String: String]) throws {
+        class Marker {}
+        let products = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent()
+        process.executableURL = products.appendingPathComponent("GreeterHost")
+        process.arguments = [products.appendingPathComponent("libGreeterPlugin.dylib").path]
+        // CucumberSwift's LLVM_PROFILE_FILE replaces the one that `swift test` sets for the test process.
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+    }
+
+    /// Sends `line` to the host, and returns its reply.
+    func send(_ line: String) -> String {
+        input.fileHandleForWriting.write(Data((line + "\n").utf8))
+        while !buffer.contains(10) {
+            let read = output.fileHandleForReading.availableData
+            if read.isEmpty { break }
+            buffer.append(read)
+        }
+        guard let end = buffer.firstIndex(of: 10) else { return "" }
+        let reply = String(decoding: buffer[..<end], as: UTF8.self)
+        buffer.removeSubrange(...end)
+        return reply
+    }
+}
+
+@MainActor
+enum World {
+    static var reply = ""
+}
+
+extension Cucumber: @retroactive StepImplementation {
+    public var bundle: Bundle {
+        Bundle.module
+    }
+
+    public func setupSteps() {
+        // CucumberSwift never measures the files in its own package folder, and this fixture is inside it.
+        Cucumber.coverageSources = ["ProcessCoveragePackage/Sources/GreeterPlugin"]
+        Given("the greeter is running") { _, _ in
+            if GreeterHost.running == nil {
+                GreeterHost.running = try GreeterHost(environment: Cucumber.coverageEnvironment(forProcess: "GreeterHost"))
+            }
+            XCTAssertEqual(GreeterHost.running?.send("ping"), "pong")
+        }
+        When("I greet {string}") { match, _ in
+            World.reply = GreeterHost.running?.send(try match.first(\.string)) ?? ""
+        }
+        Then("the reply is {string}") { match, _ in
+            XCTAssertEqual(World.reply, try match.first(\.string))
+        }
+    }
+}

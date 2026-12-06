@@ -103,12 +103,7 @@ struct ProfileCounters {
     struct Binary {
         let path: String
         let uuid: String?
-        fileprivate let counters: UnsafeMutableRawBufferPointer
-        fileprivate let data: UnsafeRawBufferPointer
-        fileprivate let names: UnsafeRawBufferPointer
-        fileprivate let bitmap: UnsafeRawBufferPointer
-        /// The profile runtime's raw profile version of this binary, as `__llvm_profile_raw_version` holds it.
-        fileprivate let version: UInt64
+        fileprivate let source: Source
         #if canImport(Compression)
         /// The binary's coverage map, which the scores need. Nil when it can't be read, as
         /// ``mapProblem`` says.
@@ -116,6 +111,49 @@ struct ProfileCounters {
         #endif
         /// Why the binary has no coverage map.
         var mapProblem: String?
+
+        /// Whether the binary has a coverage map.
+        var mapCanBeRead: Bool {
+            #if canImport(Compression)
+            return map != nil
+            #else
+            return false
+            #endif
+        }
+
+        /// The size of the binary's counters, in bytes.
+        var countersSize: Int {
+            switch source {
+                case .loaded(let loaded): loaded.counters.count
+                case .process(let process): process.countersSize
+            }
+        }
+
+        /// A copy of the binary's counters now. For a binary in other processes, the sum of its counters in each.
+        func counts() -> [UInt8] {
+            switch source {
+                case .loaded(let loaded): [UInt8](loaded.counters)
+                case .process(let process): process.counts()
+            }
+        }
+    }
+
+    /// Where a binary's counters are.
+    fileprivate enum Source {
+        /// In a binary loaded in the test process.
+        case loaded(LoadedSections)
+        /// In the raw profiles that processes the tests launched write as they run.
+        case process(ProcessProfiles.Binary)
+    }
+
+    /// The sections of a binary loaded in the test process that its raw profile needs.
+    fileprivate struct LoadedSections {
+        let counters: UnsafeMutableRawBufferPointer
+        let data: UnsafeRawBufferPointer
+        let names: UnsafeRawBufferPointer
+        let bitmap: UnsafeRawBufferPointer
+        /// The profile runtime's raw profile version of this binary, as `__llvm_profile_raw_version` holds it.
+        let version: UInt64
     }
 
     /// Every binary's counters at one moment.
@@ -138,6 +176,35 @@ struct ProfileCounters {
     /// The raw profile versions of the binaries that were built with code coverage but that
     /// CucumberSwift doesn't write.
     private(set) var unsupportedVersions = [UInt64]()
+    /// The raw profiles of the processes that the tests launched, which ``readProcesses()`` reads.
+    private(set) var processes: ProcessProfiles?
+
+    init(binaries: [Binary], unsupportedVersions: [UInt64] = []) {
+        self.binaries = binaries
+        self.unsupportedVersions = unsupportedVersions
+    }
+
+    /// Reads the raw profiles of the processes that the tests launched, from now on.
+    mutating func readProcesses(_ processes: ProcessProfiles) {
+        self.processes = processes
+    }
+
+    /// Adds the binaries that the processes the tests launched have loaded since the last call, and returns their
+    /// indices in ``binaries``. A binary that several processes load, or one process loads again after a relaunch, is
+    /// one binary, whose counters are the sum of its counters in each.
+    mutating func readNewProcessBinaries() -> Range<Int> {
+        let first = binaries.count
+        guard let processes else { return first..<first }
+        for binary in processes.readNewBinaries() {
+            var added = Binary(path: binary.path, uuid: binary.uuid, source: .process(binary))
+            #if canImport(Compression)
+            added.map = binary.map
+            #endif
+            added.mapProblem = binary.mapProblem
+            binaries.append(added)
+        }
+        return first..<binaries.count
+    }
 
     /// Whether a binary loaded now was built with code coverage. It only looks for the counters' section,
     /// so it is cheap: `auto` coverage asks it before deciding to measure.
@@ -171,9 +238,7 @@ struct ProfileCounters {
                   let versionAddress = image.localSymbol("___llvm_profile_raw_version") else { continue }
             let version = versionAddress.load(as: UInt64.self)
             guard counters.accept(version: version) else { continue }
-            var binary = Binary(
-                path: path,
-                uuid: image.uuid,
+            let sections = LoadedSections(
                 counters: cnts,
                 data: UnsafeRawBufferPointer(data),
                 names: UnsafeRawBufferPointer(names),
@@ -181,15 +246,16 @@ struct ProfileCounters {
                     ?? UnsafeRawBufferPointer(start: nil, count: 0),
                 version: version
             )
+            var binary = Binary(path: path, uuid: image.uuid, source: .loaded(sections))
             #if canImport(Compression)
             if let covmap = image.section(segment: "__LLVM_COV", name: "__llvm_covmap"),
                let covfun = image.section(segment: "__LLVM_COV", name: "__llvm_covfun") {
                 do {
                     binary.map = try CoverageMap(covmap: UnsafeRawBufferPointer(covmap),
                                                  covfun: UnsafeRawBufferPointer(covfun),
-                                                 data: binary.data,
+                                                 data: sections.data,
                                                  counters: UnsafeRawBufferPointer(cnts),
-                                                 names: binary.names)
+                                                 names: sections.names)
                 } catch {
                     binary.mapProblem = "\(URL(fileURLWithPath: path).lastPathComponent): \(error)"
                 }
@@ -235,7 +301,7 @@ struct ProfileCounters {
     }
 
     func snapshot() -> Snapshot {
-        Snapshot(counts: binaries.map { [UInt8]($0.counters) })
+        Snapshot(counts: binaries.map { $0.counts() })
     }
 
     /// Writes what each binary's counters gained since `snapshot`, as one `.profraw` file for each binary,
@@ -250,17 +316,21 @@ struct ProfileCounters {
     }
 
     /// What each binary's counters gained since `snapshot`, one array of bytes for each binary, empty for a
-    /// binary whose counters changed size.
+    /// binary whose counters changed size. A binary added since `snapshot`, from a process that the tests
+    /// launched, gained all its counts.
     func differences(since snapshot: Snapshot) -> [[UInt8]] {
-        zip(binaries, snapshot.counts).map { binary, before in
-            binary.counters.count == before.count ? Self.difference([UInt8](binary.counters), minus: before) : []
+        binaries.enumerated().map { index, binary in
+            let now = binary.counts()
+            guard index < snapshot.counts.count else { return now }
+            let before = snapshot.counts[index]
+            return now.count == before.count ? Self.difference(now, minus: before) : []
         }
     }
 
     /// Writes `counts`, from ``differences(since:)``, as ``writeProfiles(named:in:since:)`` does.
     func writeProfiles(named name: String, in folder: URL, counts: [[UInt8]]) throws -> [String] {
         var files = [String]()
-        for (binary, gained) in zip(binaries, counts) where binary.counters.count == gained.count {
+        for (binary, gained) in zip(binaries, counts) where binary.countersSize == gained.count && !gained.isEmpty {
             let file = "\(name)-\(URL(fileURLWithPath: binary.path).lastPathComponent).profraw"
             let profile = binary.rawProfile(counters: gained)
             do {
@@ -279,9 +349,41 @@ extension ProfileCounters.Binary {
     /// 64-bit words, the data records, the counters, the bitmap bytes, and the names, each padded to 8 bytes.
     /// `llvm-profdata` reads it as it reads the runtime's.
     func rawProfile(counters: [UInt8]) -> Data {
+        switch source {
+            case .loaded(let loaded):
+                let address = { (buffer: UnsafeRawBufferPointer) in UInt64(UInt(bitPattern: buffer.baseAddress)) }
+                // The counters and the bitmap are located relative to the data, and the names by their address.
+                return Self.rawProfile(version: loaded.version,
+                                       data: [UInt8](loaded.data),
+                                       counters: counters,
+                                       bitmap: [UInt8](loaded.bitmap),
+                                       names: [UInt8](loaded.names),
+                                       countersDelta: address(UnsafeRawBufferPointer(loaded.counters)) &- address(loaded.data),
+                                       bitmapDelta: loaded.bitmap.baseAddress == nil ? 0 : address(loaded.bitmap) &- address(loaded.data),
+                                       namesAddress: address(loaded.names))
+            case .process(let process):
+                return Self.rawProfile(version: process.version,
+                                       data: process.data,
+                                       counters: counters,
+                                       bitmap: process.bitmap(),
+                                       names: process.names,
+                                       countersDelta: process.countersDelta,
+                                       bitmapDelta: process.bitmapDelta,
+                                       namesAddress: process.namesAddress)
+        }
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    static func rawProfile(version: UInt64,
+                           data: [UInt8],
+                           counters: [UInt8],
+                           bitmap: [UInt8],
+                           names: [UInt8],
+                           countersDelta: UInt64,
+                           bitmapDelta: UInt64,
+                           namesAddress: UInt64) -> Data {
         let recordSize = 64
         func padding(_ size: Int) -> Int { (8 - size % 8) % 8 }
-        let address = { (buffer: UnsafeRawBufferPointer) in UInt64(UInt(bitPattern: buffer.baseAddress)) }
 
         var header = [UInt64](repeating: 0, count: 16)
         header[0] = 0xFF6C_7072_6F66_7281 // "\xFFlprofr\x81"
@@ -291,16 +393,15 @@ extension ProfileCounters.Binary {
         header[7] = UInt64(bitmap.count)
         header[8] = UInt64(padding(bitmap.count))
         header[9] = UInt64(names.count)
-        // The counters and the bitmap are located relative to the data, and the names by their address.
-        header[10] = address(UnsafeRawBufferPointer(self.counters)) &- address(data)
-        header[11] = bitmap.baseAddress == nil ? 0 : address(bitmap) &- address(data)
-        header[12] = address(names)
+        header[10] = countersDelta
+        header[11] = bitmapDelta
+        header[12] = namesAddress
         header[15] = 2 // The last kind of value that a profile can hold.
 
-        var records = [UInt8](data)
+        var records = data
         // A record's three counts of value sites, which this profile has no data for, come after its
         // 32-bit counter count at byte 48.
-        for record in stride(from: 0, to: records.count, by: recordSize) {
+        for record in stride(from: 0, to: records.count - recordSize + 1, by: recordSize) {
             for byte in (record + 52)..<(record + 58) { records[byte] = 0 }
         }
 

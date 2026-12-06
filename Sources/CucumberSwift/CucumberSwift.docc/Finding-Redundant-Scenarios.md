@@ -132,6 +132,8 @@ Redundant step. 100% of the code in this step is repeated by the step at line 12
 
 CucumberSwift compares function by function. A function that two scenarios run with exactly the same regions counts as redundant. A function that they run with different inputs does not, because each input runs different regions: `sum` with positive numbers and with negative numbers runs different branches.
 
+A step that drives another process, such as a UI test's app, runs the code that the process runs between the step's start and its end. The scores include that code when the test launches the process as <doc:Measuring-Code-Coverage#Code-in-another-process> shows.
+
 A step gets a warning at 50% or more. Set `Cucumber.redundantStepWarningLevel` to another percentage, or to `.off`. The environment variable `CUCUMBER_REDUNDANT_STEP_WARNING_LEVEL` takes a number from 0 to 100, or `NO`. These warnings are in the feature's `Redundancy` test, and they don't change the feature's redundancy.
 
 Some repetition is deliberate, so the score leaves out 3 more kinds:

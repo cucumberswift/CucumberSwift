@@ -47,7 +47,12 @@ final class CoverageRecorder {
     let folder: URL
     let runID: String
     private let startDate: Date
-    private let counters: ProfileCounters
+    private var counters: ProfileCounters
+    /// The processes that the tests launched with ``processEnvironment(name:binariesIn:)``, nil until one does.
+    private var processes: ProcessProfiles?
+    /// Whether the test bundle holds the code under test too, as `swift test` builds it, from the binaries in the
+    /// test process.
+    private var testBundleHoldsAllCode = false
     private var snapshot: ProfileCounters.Snapshot?
     /// What the counters gained during the running scenario's Background steps.
     private var backgroundCounts: [[UInt8]]?
@@ -70,17 +75,36 @@ final class CoverageRecorder {
     private var featureScenarios = [String: [(rule: ScenarioRule?, scenario: CoverageScores.Scenario)]]()
 
     var manifest: Manifest {
-        Manifest(
+        let problem = self.problem ?? noBinaryProblem
+        return Manifest(
             run: runID,
             startDate: startDate,
             binaries: counters.binaries.map { Binary(path: $0.path, uuid: $0.uuid) },
-            scenarios: scenarios,
+            scenarios: problem == nil ? scenarios : [],
             features: features,
             problem: problem,
             scoresProblem: problem == nil ? scoresProblem : nil,
             measured: problem == nil ? measured : nil,
             settings: CoverageManifest.Settings(settings)
         )
+    }
+
+    /// Why no profile was written when no binary was built with code coverage: none in the test process, and none in
+    /// the processes the tests launched.
+    private var noBinaryProblem: String? {
+        guard counters.binaries.isEmpty else { return nil }
+        if let version = counters.unsupportedVersions.first {
+            return "The profile format of this test process is version \(version), and CucumberSwift writes version \(ProfileCounters.supportedVersion), the one of Xcode 26."
+        }
+        if processes != nil {
+            return "No binary in the test process, or in the processes it launched, was built with code coverage. Turn on code coverage for the test target, or for the code those processes run."
+        }
+        return "No binary in the test process was built with code coverage. Turn on code coverage for the test target."
+    }
+
+    /// Why some code that the processes the tests launched ran isn't measured.
+    var processProblems: [String] {
+        processes?.problems ?? []
     }
 
     /// The coverage folder: `path` when given, else `_cucumberCoverage` in the folder that Bazel keeps a
@@ -124,12 +148,11 @@ final class CoverageRecorder {
         self.startDate = startDate
         self.counters = counters
         self.settings = settings
-        measureCode()
-        if let version = counters.unsupportedVersions.first, counters.binaries.isEmpty {
-            problem = "The profile format of this test process is version \(version), and CucumberSwift writes version \(ProfileCounters.supportedVersion), the one of Xcode 26."
-        } else if counters.binaries.isEmpty {
-            problem = "No binary in the test process was built with code coverage. Turn on code coverage for the test target."
-        }
+        // When the test bundle is the only binary, it holds the code under test too, as `swift test` builds it.
+        let mapped = counters.binaries.filter { $0.mapCanBeRead }
+        testBundleHoldsAllCode = !mapped.isEmpty && mapped.allSatisfy { $0.path.contains(".xctest/") }
+        scoresProblem = settings.scoresOffReason
+        measureCode(of: 0..<counters.binaries.count)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
@@ -137,23 +160,59 @@ final class CoverageRecorder {
         }
     }
 
-    /// Numbers the regions of the functions the scores measure, from every binary with a coverage map. A run
-    /// that doesn't score, as ``CoverageSettings/scoresOffReason`` says, still measures them, for
-    /// `cucumberswift-cli coverage merge`.
-    private func measureCode() {
-        scoresProblem = settings.scoresOffReason
+    /// The environment to launch a process with, so that the code it runs is measured: `LLVM_PROFILE_FILE` set to a
+    /// file in the run's `processes` folder, named after `name`. The binaries of the process are searched for in the
+    /// build folders, and in `folders`.
+    func processEnvironment(name: String, binariesIn folders: [URL]) -> [String: String] {
+        #if !canImport(MachO)
+        // Continuous mode, and the binaries that CucumberSwift reads, are Apple platforms' only.
+        return [:]
+        #else
+        guard problem == nil else { return [:] }
+        if processes == nil {
+            let created = ProcessProfiles(folder: folder.appendingPathComponent("processes", isDirectory: true))
+            do {
+                try FileManager.default.createDirectory(at: created.folder, withIntermediateDirectories: true)
+            } catch {
+                return [:]
+            }
+            created.search(ProcessProfiles.buildFolders(binaries: counters.binaries.map(\.path)))
+            processes = created
+            counters.readProcesses(created)
+        }
+        processes?.search(folders)
+        return processes.map { ["LLVM_PROFILE_FILE": $0.profileFile(name: name)] } ?? [:]
+        #endif
+    }
+
+    /// Adds the binaries that the processes the tests launched loaded since the last call, and measures their code.
+    private func readProcesses() {
+        guard processes != nil, problem == nil else { return }
+        let added = counters.readNewProcessBinaries()
+        if !added.isEmpty {
+            measureCode(of: added)
+        }
+    }
+
+    /// Numbers the regions of the functions the scores measure, from each of the binaries at `indices` with a
+    /// coverage map, after those of the binaries before them. A run that doesn't score, as
+    /// ``CoverageSettings/scoresOffReason`` says, still measures them, for `cucumberswift-cli coverage merge`.
+    private func measureCode(of indices: Range<Int>) {
         #if canImport(Compression)
-        let mapped = counters.binaries.enumerated().filter { $0.element.map != nil }
+        let mapped = indices.filter { counters.binaries[$0].map != nil }
         guard !mapped.isEmpty else {
-            scoresProblem = counters.binaries.compactMap(\.mapProblem).first ?? scoresProblem
+            if code == nil {
+                scoresProblem = indices.compactMap { counters.binaries[$0].mapProblem }.first ?? scoresProblem
+            }
             return
         }
-        // When the test bundle is the only binary, it holds the code under test too, as `swift test`
-        // builds it.
-        let testBundleHoldsAllCode = mapped.allSatisfy { $0.element.path.contains(".xctest/") }
-        var measured = [MeasuredCode.Function]()
-        var listed = [CoverageManifest.MeasuredFunction]()
-        for (index, binary) in mapped {
+        if code == nil {
+            scoresProblem = settings.scoresOffReason
+        }
+        var measured = code?.functions ?? []
+        var listed = self.measured ?? []
+        for index in mapped {
+            let binary = counters.binaries[index]
             for function in binary.map?.functions ?? [] where !function.regions.isEmpty {
                 guard MeasuredCode.isMeasured(file: function.file,
                                               binary: binary.path,
@@ -199,6 +258,7 @@ final class CoverageRecorder {
     }
 
     func scenarioStarted() {
+        readProcesses()
         snapshot = problem == nil ? counters.snapshot() : nil
         backgroundCounts = nil
         stepSnapshot = nil
@@ -206,7 +266,9 @@ final class CoverageRecorder {
     }
 
     func stepStarted() {
-        stepSnapshot = problem == nil && code != nil ? counters.snapshot() : nil
+        readProcesses()
+        // With processes, a step can launch the code to measure.
+        stepSnapshot = problem == nil && (code != nil || processes != nil) ? counters.snapshot() : nil
     }
 
     /// Notes the regions the step at `line` ran, unless it is one of the Background's.
@@ -214,12 +276,14 @@ final class CoverageRecorder {
         guard let snapshot = stepSnapshot else { return }
         stepSnapshot = nil
         guard !isBackground else { return }
+        readProcesses()
         stepRuns.append(CoverageScores.StepRun(line: line, regions: regions(ran: counters.differences(since: snapshot))))
     }
 
     /// Notes the code the running scenario ran so far: its Background steps, which have just finished.
     /// The redundancy leaves that code out.
     func backgroundFinished() {
+        readProcesses()
         guard let snapshot, code != nil else { return }
         backgroundCounts = counters.differences(since: snapshot)
     }
@@ -230,6 +294,7 @@ final class CoverageRecorder {
     func scenarioFinished(_ finished: FinishedScenario) {
         guard let snapshot, problem == nil else { return }
         self.snapshot = nil
+        readProcesses()
         let fileName = String(format: "S%04d-L%d", scenarios.count + 1, finished.line)
         let counts = counters.differences(since: snapshot)
         let scenario = code.map { _ in
