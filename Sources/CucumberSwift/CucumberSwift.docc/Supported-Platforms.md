@@ -30,6 +30,10 @@ CucumberSwift supports watchOS 7.4 and later, because watchOS 7.4 is the first v
 
 With Bazel, run watchOS tests with the runner that the `cucumberswift` module provides, because rules_apple's own runner doesn't run them. See <doc:Running-Tests-With-Bazel#Run-tests-on-watchOS>.
 
+### Unsupported platforms
+
+CucumberSwift doesn't build on Linux, Android or Wasm, because its XCTest runner needs the Objective-C runtime and XCTest's Objective-C headers, which those platforms don't have. The [Swift Package Index](https://swiftpackageindex.com/cucumberswift/CucumberSwift/builds) shows their builds as failed for that reason.
+
 ### Features that need more than the minimum
 
 Some features need a newer Xcode or Swift than the oldest supported one. Our CI checks each at exactly the version given:

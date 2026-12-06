@@ -22,6 +22,24 @@ import Testing
         #expect(!CucumberSettings.isCoverage(environment: [key: "YES"]))
     }
 
+    // The same setting, and the same order, as the XCTest runner's (CucumberSwiftTests' MutationFindingsTests).
+    @Test func theMutationReportIsReadFromTheStaticVariableThenTheEnvironmentVariable() {
+        defer {
+            Cucumber.mutationReport = nil
+            Cucumber.mutationTesting = nil
+        }
+        #expect(!CoverageSettings.read(environment: [:]).isMutationTesting)
+        #expect(CoverageSettings.read(environment: ["CUCUMBER_MUTATION_TESTING": "YES"]).isMutationTesting)
+        Cucumber.mutationTesting = false
+        #expect(!CoverageSettings.read(environment: ["CUCUMBER_MUTATION_TESTING": "YES"]).isMutationTesting)
+        #expect(CoverageSettings.read(environment: [:]).mutationReport == nil)
+        #expect(CoverageSettings.read(environment: ["CUCUMBER_MUTATION_REPORT": "/a.json"]).mutationReport == "/a.json")
+        Cucumber.mutationReport = "/b.json"
+        #expect(CoverageSettings.read(environment: ["CUCUMBER_MUTATION_REPORT": "/a.json"]).mutationReport == "/b.json")
+        Cucumber.mutationReport = "  "
+        #expect(CoverageSettings.read(environment: ["CUCUMBER_MUTATION_REPORT": "/a.json"]).mutationReport == nil)
+    }
+
     // The static variable is passed in, because other suites set `Cucumber.parallelTesting` while this one runs.
     @Test func autoCoverageMeasuresABuildWithCoverageUnlessParallelTestingIsOn() {
         #expect(CucumberSettings.coverageSetting(environment: [:]) == nil)
@@ -141,6 +159,28 @@ import Testing
         let issue = CoverageIssue(severity: severity, message: "Feature coverage 38%", file: file, line: 1, kind: .coverage)
         issue.record { lines.append($0) }
         #expect(lines == ["\(file.path):1: \(label): Feature coverage 38%"])
+    }
+
+    // The same message as the XCTest runner's, which CucumberSwiftTests' CoverageReportTests and CoverageReporterTests
+    // check: a feature whose scenarios ran no measured code passed every check without a word (#638).
+    @Test func scenariosThatRanNoMeasuredCodeArePrintedWithTheCauseAndWhatToSet() {
+        defer { Cucumber.coverageSources = nil }
+        Cucumber.coverageSources = ["Sources/Checkout"]
+        let code = MeasuredCode(functions: [
+            MeasuredCode.Function(name: "Basket.add(Int)", file: Self.folder.appendingPathComponent("Basket.swift").path, line: 1, regions: 0..<10)
+        ])
+        let scenario = CoverageScores.Scenario(name: "Tapping", line: 3, tags: [], duration: 1, regions: [])
+        let settings = CoverageSettings.read(environment: [:])
+        let report = CoverageReport(scores: CoverageScores(scenarios: [scenario], code: code, isRedundancy: true), settings: settings)
+        let file = Self.folder.appendingPathComponent("Basket.feature")
+        var lines = [String]()
+        report.issues(file: file, line: 1, subject: "Feature").forEach { $0.record { lines.append($0) } }
+        let cause = CoverageReport.noMeasuredCodeCause(sources: ["Sources/Checkout"])
+        #expect(cause.contains("in files whose paths contain none of Cucumber.coverageSources: Sources/Checkout."))
+        #expect(lines == ["\(file.path):1: warning: Feature coverage: its scenarios ran no measured code, so it has no scores. \(cause)"])
+        #expect(report.summary(name: "Basket") == "CucumberSwift coverage: Basket: its scenarios ran no measured code, so it has no scores")
+        #expect(CoverageReport.noMeasuredCodeMessage(sources: settings.sources)
+            == "CucumberSwift coverage: no scenario ran measured code, so no feature has scores. \(cause)")
     }
 
     // Recording in the suite is opt-in, because Xcode stops the test process when a suite records an issue (#509).

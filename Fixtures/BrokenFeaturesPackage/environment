@@ -1,0 +1,4 @@
+# The environment `mise run test-fixtures` runs this fixture's tests with, one NAME=value a line.
+# CucumberSwift never sets the interop mode: with complete, a failed #expect, #require or Issue.record
+# in an XCTest step fails the step (#562).
+SWIFT_TESTING_XCTEST_INTEROP_MODE=complete

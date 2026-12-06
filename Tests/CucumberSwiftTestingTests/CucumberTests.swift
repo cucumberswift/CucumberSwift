@@ -35,6 +35,7 @@ final class CucumberTests {
     init() {
         let cucumber = Cucumber.shared
         cucumber.definitions = []
+        cucumber.invalidDefinitions = []
         cucumber.beforeScenarioHooks = []
         cucumber.afterScenarioHooks = []
         cucumber.beforeStepHooks = []
@@ -52,6 +53,7 @@ final class CucumberTests {
         Cucumber.generateRegexLiterals = nil
         Cucumber.generateMacros = nil
         cucumber.skipsLaterStepsAfterRecordedIssue = true
+        CucumberSettings.tagMapping = nil
     }
 
     func step(_ keyword: Step.Keyword, _ text: String, line: Int) -> GherkinStep {

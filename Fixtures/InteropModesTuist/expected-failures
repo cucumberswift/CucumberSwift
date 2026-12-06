@@ -1,0 +1,4 @@
+# Failures `mise run test-fixtures` expects in this fixture's test output, one per line, as text each
+# one contains. The tests must fail, and with each of these.
+# The complete configuration: the failed XCTAssert is a failure, which fails its step.
+✘ Test "An XCTest assertion in a step" recorded an issue with 1 argument testCase → 1 › When an XCTest assertion fails at Interop.feature:4:5

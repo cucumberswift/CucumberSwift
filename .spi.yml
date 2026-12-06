@@ -1,17 +1,13 @@
 version: 1
-# The Swift Package Index builds CucumberSwift-Package, the scheme with every product, on each Apple
-# platform. Package.swift turns the Macros trait on in those builds (SPI_BUILD), so they build the macros.
-builder:
-  configs:
-    - platform: ios
-      scheme: CucumberSwift-Package
-    - platform: macos-xcodebuild
-      scheme: CucumberSwift-Package
-    - platform: tvos
-      scheme: CucumberSwift-Package
-    - platform: visionos
-      scheme: CucumberSwift-Package
-    - platform: watchos
-      scheme: CucumberSwift-Package
+# No builder configs: naming a scheme here makes the Swift Package Index build it in
+# CucumberSwift.xcodeproj, which xcodebuild opens instead of the package (#625). With none
+# named, the index finds the project's schemes, none ending in -Package, so it removes the
+# project and builds CucumberSwift-Package, the package scheme with every product.
+# Package.swift turns the Macros trait on in its builds (SPI_BUILD), so they build the macros.
+# CI's Swift Package Index builds job runs the index's build for each Apple platform.
+#
+# CucumberSwift runs on Apple platforms only. Its XCTest runner needs the Objective-C
+# runtime and Objective-C XCTest, which Linux, Android and Wasm don't have, so the index's
+# builds for those fail.
 external_links:
   documentation: "https://cucumberswift.org/CucumberSwift/documentation/cucumberswift/"

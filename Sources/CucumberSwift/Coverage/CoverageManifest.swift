@@ -3,13 +3,13 @@
 //  CucumberSwift
 //
 //  Shared with CucumberSwiftTesting through the Sources/CucumberSwiftTesting/Coverage symlink, and with
-//  cucumberswift coverage merge through a symlink of this file, so it uses neither runner's types.
+//  cucumberswift-cli coverage merge through a symlink of this file, so it uses neither runner's types.
 //
 
 import Foundation
 
 /// The `manifest.json` that each run writes in its folder: the binaries, the scenarios that ran and their
-/// files, the scores of the features that finished, and what `cucumberswift coverage merge` needs to score the
+/// files, the scores of the features that finished, and what `cucumberswift-cli coverage merge` needs to score the
 /// scenarios of several runs as one run.
 struct CoverageManifest: Codable, Equatable {
     /// A binary built with code coverage. A report needs it, with the profiles, to map the counters back to
@@ -121,6 +121,12 @@ struct CoverageManifest: Codable, Equatable {
     var measured: [MeasuredFunction]?
     /// The levels the run checks its scores against.
     var settings: Settings?
+
+    /// Whether the run measures code, and scenarios ran, but none of them ran any of it, so that its scores measure
+    /// nothing.
+    var ranNoMeasuredCode: Bool {
+        problem == nil && measured != nil && !scenarios.isEmpty && scenarios.allSatisfy { $0.coverage?.regions.isEmpty ?? true }
+    }
 }
 
 extension CoverageManifest.Settings {
@@ -134,6 +140,7 @@ extension CoverageManifest.Settings {
         settings.redundancyWarningLevel = level(redundancyWarningLevel)
         settings.redundancyErrorLevel = level(redundancyErrorLevel)
         settings.redundantStepWarningLevel = level(redundantStepWarningLevel)
+        settings.sources = sources ?? []
         return settings
     }
 

@@ -1,0 +1,3 @@
+# The fewest tests each framework must run. See "Fixtures" in CONTRIBUTING.md.
+# 4 in each of the test plan's two configurations.
+Swift Testing: 8

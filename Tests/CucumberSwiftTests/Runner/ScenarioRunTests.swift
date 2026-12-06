@@ -45,7 +45,7 @@ class ScenarioRunTests: XCTestCase {
 
     override func setUpWithError() throws {
         Self.resetCucumber()
-        addTeardownBlock { Self.resetCucumber() }
+        withoutCoverageReporter { Self.resetCucumber() }
     }
 
     func testTheStepsRunInOrderWithTheirHooks() throws {
@@ -213,5 +213,19 @@ class ScenarioRunTests: XCTestCase {
         capturing = false
 
         XCTAssertEqual(recordedIssues.count, 2)
+    }
+}
+
+extension XCTestCase {
+    /// Takes the coverage reporter out of the runner until the test ends, then runs `tearDown` and puts it back. The tests that
+    /// count the issues a scenario records need it: in a build with code coverage on, the reporter would add a warning
+    /// that their scenarios ran no measured code (#638).
+    func withoutCoverageReporter(tearDown: @escaping () -> Void) {
+        let reporters = Cucumber.shared.reporters
+        Cucumber.shared.reporters = reporters.filter { !($0 is CoverageReporter) }
+        addTeardownBlock {
+            tearDown()
+            Cucumber.shared.reporters = reporters
+        }
     }
 }

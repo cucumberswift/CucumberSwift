@@ -1,0 +1,41 @@
+{
+  "configurations" : [
+    {
+      "id" : "5C1D7E2A-9B43-4F06-A8D2-3E61B0C4F701",
+      "name" : "complete",
+      "options" : {
+        "environmentVariableEntries" : [
+          {
+            "key" : "SWIFT_TESTING_XCTEST_INTEROP_MODE",
+            "value" : "complete"
+          }
+        ]
+      }
+    },
+    {
+      "id" : "8E4F2B19-6A07-4D3C-B5E8-1F92C7A0D302",
+      "name" : "limited",
+      "options" : {
+        "environmentVariableEntries" : [
+          {
+            "key" : "SWIFT_TESTING_XCTEST_INTEROP_MODE",
+            "value" : "limited"
+          }
+        ]
+      }
+    }
+  ],
+  "defaultOptions" : {
+
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:InteropModesTuist.xcodeproj",
+        "identifier" : "FF94911F57F536DEA7505382",
+        "name" : "InteropSwiftTests"
+      }
+    }
+  ],
+  "version" : 1
+}
