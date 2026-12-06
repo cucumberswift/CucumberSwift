@@ -66,7 +66,6 @@ private final class ProfileFile {
     private let name: String
     /// Where to look for the next raw profile.
     private var next = 0
-    private(set) var problem: String?
 
     init?(url: URL) {
         descriptor = open(url.path, O_RDONLY)
@@ -294,9 +293,6 @@ final class ProcessProfiles {
                         unmatched.insert(profile.names)
                     }
                 }
-            }
-            if let problem = file.problem, !problems.contains(problem) {
-                problems.append(problem)
             }
         }
         return added

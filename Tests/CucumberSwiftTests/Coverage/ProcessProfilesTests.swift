@@ -12,6 +12,19 @@ import Foundation
 import XCTest
 @testable import CucumberSwift
 
+private struct FakeSection {
+    let segment: String
+    let section: String
+    let bytes: [UInt8]
+
+    init(_ segment: String, _ section: String, _ bytes: [UInt8]) {
+        self.segment = segment
+        self.section = section
+        self.bytes = bytes
+    }
+}
+
+// swiftlint:disable:next type_body_length
 final class ProcessProfilesTests: XCTestCase {
     private var folder = FileManager.default.temporaryDirectory
     private let featureURI = FileManager.default.temporaryDirectory.appendingPathComponent("a.feature").absoluteString
@@ -203,6 +216,123 @@ final class ProcessProfilesTests: XCTestCase {
         reporter.testSuiteFinished(at: Date())
         XCTAssertTrue(lines.contains { $0.contains("CucumberSwift coverage: a process that the tests launched has a binary built with code coverage that isn't in") })
         XCTAssertTrue(lines.contains { $0.contains("No binary in the test process, or in the processes it launched, was built with code coverage.") })
+    }
+
+    // MARK: - Files the runtime is still writing, and binaries CucumberSwift can't read
+
+    /// A profile of a binary with `names`, as a process writes it.
+    private func fakeProfile(names: [UInt8], version: UInt64 = ProfileCounters.supportedVersion) -> Data {
+        ProfileCounters.Binary.rawProfile(version: version,
+                                          data: [UInt8](repeating: 0, count: 64),
+                                          counters: [UInt8](repeating: 0, count: 8),
+                                          bitmap: [],
+                                          names: names,
+                                          countersDelta: 64,
+                                          bitmapDelta: 0,
+                                          namesAddress: 0)
+    }
+
+    /// A 64-bit Mach-O file with one segment for each of `sections`.
+    private func machO(sections: [FakeSection]) -> Data {
+        func little<T: FixedWidthInteger>(_ value: T) -> [UInt8] { withUnsafeBytes(of: value.littleEndian) { Array($0) } }
+        func name(_ text: String) -> [UInt8] { Array(text.utf8) + [UInt8](repeating: 0, count: 16 - text.utf8.count) }
+        let commandSize = 72 + 80
+        var data = Data(little(UInt32(0xFEED_FACF)) + little(UInt32(0)) + little(UInt32(0)) + little(UInt32(1))
+                        + little(UInt32(sections.count)) + little(UInt32(commandSize * sections.count)) + little(UInt32(0)) + little(UInt32(0)))
+        var offset = 32 + commandSize * sections.count
+        var contents = Data()
+        for fake in sections {
+            let (segment, section, bytes) = (fake.segment, fake.section, fake.bytes)
+            data.append(contentsOf: little(UInt32(0x19)) + little(UInt32(commandSize)) + name(segment) + little(UInt64(0)) + little(UInt64(0))
+                        + little(UInt64(offset)) + little(UInt64(bytes.count)) + little(UInt32(0)) + little(UInt32(0))
+                        + little(UInt32(1)) + little(UInt32(0)))
+            data.append(contentsOf: name(section) + name(segment) + little(UInt64(0)) + little(UInt64(bytes.count))
+                        + little(UInt32(offset)) + [UInt8](repeating: 0, count: 28))
+            contents.append(contentsOf: bytes)
+            offset += bytes.count
+        }
+        return data + contents
+    }
+
+    private func writeExecutable(_ data: Data, named name: String) throws {
+        let url = folder.appendingPathComponent(name)
+        try data.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    }
+
+    func testAProfileThatIsStillBeingWrittenIsReadWhenItIsComplete() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let profile = fakeProfile(names: [1, 2, 3, 4])
+        let file = processes.folder.appendingPathComponent("App-1.profraw")
+        try profile.prefix(200).write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertEqual(processes.problems, [])
+        try profile.write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertEqual(processes.problems.count, 1, "The complete profile is of a binary that isn't in a build folder.")
+    }
+
+    func testAProfileAfterAnEmptyPageIsStillFound() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        try (Data(count: 4_096) + fakeProfile(names: [1, 2, 3, 4])).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertEqual(processes.problems.count, 1)
+    }
+
+    func testAFileThatCantBeOpenedIsLeftOut() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let file = processes.folder.appendingPathComponent("App-1.profraw")
+        try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertEqual(processes.problems, [])
+    }
+
+    func testAProfileOfAnotherFormatVersionIsAProblem() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        try fakeProfile(names: [1, 2, 3, 4], version: 11).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertEqual(processes.problems.count, 1)
+        XCTAssertTrue(processes.problems[0].contains("profile format is version 11"))
+    }
+
+    func testABinaryWithoutACoverageMapIsFoundButHasNoMap() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let names: [UInt8] = [1, 2, 3, 4]
+        try fakeProfile(names: names).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        try writeExecutable(machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names)]), named: "App")
+        processes.search([folder])
+        let binary = try XCTUnwrap(processes.readNewBinaries().first)
+        XCTAssertEqual(URL(fileURLWithPath: binary.path).lastPathComponent, "App")
+        XCTAssertEqual(binary.mapProblem, "App has no coverage map")
+    }
+
+    func testABinaryWhoseCoverageMapCantBeDecodedHasNoMap() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let names: [UInt8] = [1, 2, 3, 4]
+        try fakeProfile(names: names).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        let garbage = [UInt8](repeating: 0, count: 16)
+        try writeExecutable(machO(sections: [
+            FakeSection("__DATA", "__llvm_prf_names", names),
+            FakeSection("__LLVM_COV", "__llvm_covmap", garbage),
+            FakeSection("__LLVM_COV", "__llvm_covfun", garbage)
+        ]), named: "App")
+        processes.search([folder])
+        let binary = try XCTUnwrap(processes.readNewBinaries().first)
+        XCTAssertNil(binary.map)
+        XCTAssertTrue(binary.mapProblem?.hasPrefix("App: ") == true)
+    }
+
+    func testTheEnvironmentIsEmptyWhenTheProcessesFolderCantBeCreated() throws {
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), runID: "run")
+        try Data().write(to: folder.appendingPathComponent("run-run/processes"))
+        XCTAssertEqual(recorder.processEnvironment(name: "App", binariesIn: []), [:])
     }
 
     // MARK: - Mach-O files
