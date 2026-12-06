@@ -84,6 +84,38 @@ extension CucumberTests {
         ])
     }
 
+    // As with the XCTest runner, a scenario starts before its BeforeScenario hooks, so its duration and its coverage
+    // include them (#520).
+    @Test func aScenarioStartsBeforeItsBeforeScenarioHooksAndItsDurationIncludesThem() async {
+        final class Durations: CucumberTestObserver {
+            var values = [Double]()
+            func testSuiteStarted(at _: Date) {}
+            func testSuiteFinished(at _: Date) {}
+            func didStart(feature _: Feature, at _: Date) {}
+            func didStart(scenario _: Scenario, at _: Date) {}
+            func didStart(step _: Step, at _: Date) {}
+            func didFinish(feature _: Feature, result _: Reporter.Result, duration _: Measurement<UnitDuration>) {}
+            func didFinish(scenario _: Scenario, result _: Reporter.Result, duration: Measurement<UnitDuration>) {
+                values.append(duration.converted(to: .seconds).value)
+            }
+            func didFinish(step _: Step, result _: Reporter.Result, duration _: Measurement<UnitDuration>) {}
+        }
+        let observer = RecordingObserver()
+        let durations = Durations()
+        Cucumber.shared.reporters = [observer, durations]
+        let hookTime = 0.2
+        BeforeScenario { _ in
+            observer.log.append("hook")
+            try await Task.sleep(nanoseconds: UInt64(hookTime * 1_000_000_000))
+        }
+
+        await Cucumber.shared.run(scenario([]))
+
+        #expect(observer.log == ["feature started F", "scenario started S", "hook", "scenario passed S"])
+        #expect(durations.values.count == 1)
+        #expect(durations.values.allSatisfy { $0 >= hookTime }, "\(durations.values)")
+    }
+
     @Test func aFeatureThatNothingSaysIsOverEndsWhenTheNextOneStarts() async {
         let observer = RecordingObserver()
         Cucumber.shared.reporters = [observer]
