@@ -217,9 +217,47 @@ final class CoverageReportTests: XCTestCase {
         XCTAssertTrue(issue.message.hasPrefix("Rule coverage 50%: its scenarios ran 5 of the 10 regions"), issue.message)
     }
 
-    func testScenariosThatRanNoMeasuredCodeGetNoIssue() {
+    /// The report of a feature whose one scenario ran no measured code, such as a UI test's.
+    private func unmeasured(_ settings: CoverageSettings = CoverageSettings()) -> CoverageReport {
         let scenarios = [CoverageScores.Scenario(name: "Tapping", line: 3, tags: [], duration: 1, regions: [])]
-        let report = CoverageReport(scores: CoverageScores(scenarios: scenarios, code: code, isRedundancy: true), settings: CoverageSettings())
-        XCTAssertEqual(report.issues(file: file, line: 1, subject: "Feature"), [])
+        return CoverageReport(scores: CoverageScores(scenarios: scenarios, code: code, isRedundancy: true), settings: settings)
+    }
+
+    // A feature whose scenarios ran no measured code passed every check without a word (#638).
+    func testScenariosThatRanNoMeasuredCodeGetAWarningWithTheCauseAndWhatToSet() throws {
+        let issues = unmeasured().issues(file: file, line: 1, subject: "Feature")
+        let issue = try XCTUnwrap(issues.first)
+        XCTAssertEqual(issues.count, 1)
+        XCTAssertEqual(issue.severity, .warning)
+        XCTAssertEqual(issue.kind, .coverage)
+        XCTAssertEqual(issue.line, 1)
+        XCTAssertEqual(issue.message, "Feature coverage: its scenarios ran no measured code, so it has no scores."
+            + " The code under test may run in another process, such as an app under UI test, or only in your tests' files,"
+            + " which CucumberSwift measures only when Cucumber.coverageSources names them. Set Cucumber.coverageSources,"
+            + " or CUCUMBER_COVERAGE_SOURCES, to parts of the paths of the files to measure.")
+    }
+
+    func testScenariosThatRanNoMeasuredCodeWithSourcesSetNameThem() throws {
+        var settings = CoverageSettings()
+        settings.sources = ["Sources/Checkout", "Sources/Payments"]
+        let issue = try XCTUnwrap(unmeasured(settings).issues(file: file, line: 12, subject: "Rule").first)
+        XCTAssertEqual(issue.line, 12)
+        XCTAssertEqual(issue.message, "Rule coverage: its scenarios ran no measured code, so it has no scores."
+            + " The code under test may run in another process, such as an app under UI test, or in files whose paths"
+            + " contain none of Cucumber.coverageSources: Sources/Checkout, Sources/Payments. Set Cucumber.coverageSources,"
+            + " or CUCUMBER_COVERAGE_SOURCES, to parts of the paths of the files to measure.")
+    }
+
+    func testScenariosThatRanNoMeasuredCodeGetNoIssueWithBothCoverageLevelsOff() {
+        var settings = CoverageSettings()
+        settings.warningLevel = .off
+        settings.errorLevel = 50
+        XCTAssertEqual(unmeasured(settings).issues(file: file, line: 1, subject: "Feature").map(\.severity), [.warning])
+        settings.errorLevel = .off
+        XCTAssertEqual(unmeasured(settings).issues(file: file, line: 1, subject: "Feature"), [])
+    }
+
+    func testTheSummaryOfScenariosThatRanNoMeasuredCodeSaysSo() {
+        XCTAssertEqual(unmeasured().summary(name: "Tapping"), "CucumberSwift coverage: Tapping: its scenarios ran no measured code, so it has no scores")
     }
 }
