@@ -173,4 +173,93 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertEqual(scenario.coverage?.steps.map(\.line), [9])
         XCTAssertEqual(scenario.coverage?.steps.first?.regions, scenario.coverage?.regions)
     }
+
+    func testTheProcessEnvironmentIsEmptyWithCoverageOff() {
+        let reporter = CoverageReporter(isEnabled: { false }, coveragePath: { self.folder.path })
+        XCTAssertEqual(reporter.processEnvironment(name: "App", binariesIn: []), [:])
+        XCTAssertNil(reporter.recorder)
+    }
+
+    func testTheProcessEnvironmentStartsTheRecorderBeforeTheFirstScenarioAndItsProblemsArePrinted() throws {
+        var lines = [String]()
+        let reporter = CoverageReporter(isEnabled: { true },
+                                        coveragePath: { self.folder.path },
+                                        counters: { ProfileCounters(binaries: []) },
+                                        output: { lines.append($0) })
+        let environment = reporter.processEnvironment(name: "App", binariesIn: [])
+        let recorder = try XCTUnwrap(reporter.recorder)
+        XCTAssertEqual(environment["LLVM_PROFILE_FILE"], recorder.folder.appendingPathComponent("processes/App-%p%c.profraw").path)
+        // A process wrote a profile of a binary that isn't in any build folder.
+        let profile = ProfileCounters.Binary.rawProfile(version: ProfileCounters.supportedVersion,
+                                                        data: [UInt8](repeating: 0, count: 64),
+                                                        counters: [UInt8](repeating: 0, count: 8),
+                                                        bitmap: [],
+                                                        names: [1, 2, 3, 4],
+                                                        countersDelta: 64,
+                                                        bitmapDelta: 0,
+                                                        namesAddress: 0)
+        try profile.write(to: recorder.folder.appendingPathComponent("processes/App-1.profraw"))
+        recorder.scenarioStarted()
+        reporter.testSuiteFinished(at: Date())
+        XCTAssertTrue(lines.contains { $0.contains("CucumberSwift coverage: a process that the tests launched has a binary built with code coverage that isn't in") })
+        XCTAssertTrue(lines.contains { $0.contains("No binary in the test process, or in the processes it launched, was built with code coverage.") })
+    }
+
+    // MARK: - Mach-O files
+
+    func testAMachFileReadsItsUUIDAndSectionsFromDisk() throws {
+        let binary = try testBundle()
+        let file = try XCTUnwrap(MachFile(url: URL(fileURLWithPath: binary.path)))
+        let slice = try XCTUnwrap(file.slices.first)
+        XCTAssertEqual(slice.uuid, binary.uuid)
+        XCTAssertNotNil(slice.section(segment: "__LLVM_COV", name: "__llvm_covmap"))
+        XCTAssertNil(slice.section(segment: "__LLVM_COV", name: "__missing"))
+        XCTAssertNil(slice.section(segment: "__OTHER", name: "__llvm_covmap"))
+    }
+
+    func testAUniversalFileHasASliceForEachMachOImageInIt() throws {
+        let binary = try testBundle()
+        let image = try Data(contentsOf: URL(fileURLWithPath: binary.path))
+        func bigEndian(_ value: UInt64, bytes: Int) -> [UInt8] {
+            (0..<bytes).map { UInt8(truncatingIfNeeded: value >> UInt64(8 * (bytes - 1 - $0))) }
+        }
+        for is64 in [false, true] {
+            let entrySize = is64 ? 32 : 20
+            let offset = 16_384
+            var universal = Data(bigEndian(is64 ? 0xCAFE_BABF : 0xCAFE_BABE, bytes: 4) + bigEndian(2, bytes: 4))
+            // One Mach-O image, and one entry that points outside the file.
+            for (entryOffset, size) in [(offset, image.count), (1 << 30, 64)] {
+                universal.append(contentsOf: bigEndian(0, bytes: 8)) // cpu type and subtype
+                universal.append(contentsOf: bigEndian(UInt64(entryOffset), bytes: is64 ? 8 : 4))
+                universal.append(contentsOf: bigEndian(UInt64(size), bytes: is64 ? 8 : 4))
+                universal.append(contentsOf: [UInt8](repeating: 0, count: entrySize - 8 - (is64 ? 16 : 8)))
+            }
+            universal.append(contentsOf: [UInt8](repeating: 0, count: offset - universal.count))
+            universal.append(image)
+            let url = folder.appendingPathComponent("universal-\(is64)")
+            try universal.write(to: url)
+            XCTAssertEqual(MachFile(url: url)?.slices.count, 1)
+            XCTAssertEqual(MachFile(url: url)?.slices.first?.uuid, binary.uuid)
+        }
+    }
+
+    func testAFileThatIsNotMachOIsNotAMachFile() throws {
+        let text = folder.appendingPathComponent("notes.txt")
+        try Data("not a binary at all".utf8).write(to: text)
+        XCTAssertNil(MachFile(url: text))
+        XCTAssertNil(MachFile(url: folder.appendingPathComponent("missing")))
+    }
+
+    func testTheCandidatesAreTheExecutablesInTheFoldersWithoutDebugSymbols() throws {
+        let fileManager = FileManager.default
+        let app = folder.appendingPathComponent("Build/App.app/Contents/MacOS")
+        let symbols = folder.appendingPathComponent("Build/App.app.dSYM/Contents/Resources/DWARF")
+        for directory in [app, symbols] { try fileManager.createDirectory(at: directory, withIntermediateDirectories: true) }
+        for path in [app.appendingPathComponent("App"), symbols.appendingPathComponent("App"), folder.appendingPathComponent("Build/data.json")] {
+            try Data([1, 2, 3]).write(to: path)
+            try fileManager.setAttributes([.posixPermissions: path.pathExtension == "json" ? 0o644 : 0o755], ofItemAtPath: path.path)
+        }
+        let found = MachFile.candidates(in: [folder, folder.appendingPathComponent("nowhere")]).map(\.lastPathComponent)
+        XCTAssertEqual(found, ["App"])
+    }
 }
