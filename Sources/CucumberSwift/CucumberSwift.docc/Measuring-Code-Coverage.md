@@ -218,7 +218,7 @@ The Swift Testing runner runs scenarios one at a time while coverage is on, as <
 
 A feature whose scenarios run no measured code has no scores. Its summary says so, and it gets a coverage warning on its `Feature:` line, or on its `Rule:` line for a Rule. A UI test's app runs in another process, so its code is not measured. Your tests' own files are not measured unless `Cucumber.coverageSources` names them, as <doc:#Choose-the-code-to-measure> shows. The warning gives both causes and tells you to set `Cucumber.coverageSources`. A run in which no scenario ran measured code also prints one line at its end with both causes. The summary, the warning and that line need scores: with the XCTest runner's parallel testing, or with a build whose coverage map CucumberSwift can't read, the run prints why it has no scores instead. To turn the warning off, set both coverage levels to `.off`, or set `CUCUMBER_COVERAGE` to `NO`. A `Cucumber.coverage = true` in `setupSteps()` overrides `CUCUMBER_COVERAGE`, so set `Cucumber.coverage = false` there instead.
 
-The XCTest runner records the warnings in tests only with Xcode 26. With an earlier version, it prints each warning and records only the errors.
+The XCTest runner prints each warning on the command line with every Xcode version. With Xcode 26 and later it also records each warning in the feature's `Coverage` or `Redundancy` test, because the warning severity of `XCTIssue` needs Xcode 26. With an earlier Xcode, it records only the errors.
 
 CucumberSwift reads version 7 of LLVM's coverage format, the one Xcode 26 writes, and prints the cause when a binary has another. It measures only the binaries built with code coverage, so it doesn't measure a prebuilt framework, such as a closed-source SDK.
 
