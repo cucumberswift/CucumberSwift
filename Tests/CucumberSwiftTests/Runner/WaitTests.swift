@@ -46,7 +46,7 @@ class WaitTests: XCTestCase {
 
     override func setUpWithError() throws {
         Self.resetCucumber()
-        addTeardownBlock { Self.resetCucumber() }
+        withoutCoverageReporter { Self.resetCucumber() }
     }
 
     // While the scenario runs, keep the failures its steps record, and tell CucumberSwift about them as

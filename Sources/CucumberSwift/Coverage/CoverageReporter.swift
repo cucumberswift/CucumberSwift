@@ -26,9 +26,6 @@ final class CoverageReporter: CucumberTestObserver {
     /// The mutation report, read once, when the first feature with a Mutation score finishes.
     private var mutationReport: Result<MutationReport, MutationReport.ReadError>?
     private var hasAsked = false
-    /// The scenario being measured, so that it starts once although the runner may announce it twice. Nil between
-    /// scenarios.
-    private var startedScenario: ObjectIdentifier?
     /// The running scenario's steps that finished, and how many of its steps are its Background's.
     private var finishedSteps = 0
     private var backgroundStepCount = 0
@@ -66,6 +63,8 @@ final class CoverageReporter: CucumberTestObserver {
         let manifest = recorder.writeManifest()
         if let problem = recorder.manifest.problem ?? recorder.manifest.scoresProblem.map({ "No scores: \($0)." }) {
             output("CucumberSwift coverage: \(problem)")
+        } else if recorder.manifest.ranNoMeasuredCode {
+            output(CoverageReport.noMeasuredCodeMessage(sources: readSettings.sources))
         }
         if let manifest {
             output("CucumberSwift coverage: \(recorder.manifest.scenarios.count) scenarios in \(manifest.deletingLastPathComponent().path)")
@@ -76,21 +75,7 @@ final class CoverageReporter: CucumberTestObserver {
         // A feature's scores come from its scenarios, which each start their own measurement.
     }
 
-    /// The runner calls this before a scenario's `BeforeScenario` hooks, when they run before the observers hear that
-    /// the scenario started, as in the XCTest runner. The scenario's coverage then includes the code its hooks run, as
-    /// it does with the Swift Testing runner, where the observers hear it first.
-    func willRunBeforeScenarioHooks(for scenario: Scenario) {
-        begin(scenario)
-    }
-
     func didStart(scenario: Scenario, at _: Date) {
-        begin(scenario)
-    }
-
-    /// Starts measuring `scenario`, once, whichever of the two calls comes first.
-    private func begin(_ scenario: Scenario) {
-        guard startedScenario != ObjectIdentifier(scenario) else { return }
-        startedScenario = ObjectIdentifier(scenario)
         if !hasAsked {
             hasAsked = true
             let path = coveragePath()
@@ -183,8 +168,6 @@ final class CoverageReporter: CucumberTestObserver {
     }
 
     func didFinish(scenario: Scenario, result _: Reporter.Result, duration: Measurement<UnitDuration>) {
-        // Forget the scenario: the Swift Testing runner frees it, and the next scenario can have the same identity.
-        startedScenario = nil
         recorder?.scenarioFinished(CoverageRecorder.FinishedScenario(feature: scenario.feature?.uri ?? "",
                                                                      featureName: scenario.feature?.title ?? "",
                                                                      line: Int(scenario.location.line),

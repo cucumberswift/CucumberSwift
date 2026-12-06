@@ -9,6 +9,7 @@ token. Only the standard library is used.
 """
 import base64
 import io
+import json
 import os
 import re
 import subprocess
@@ -331,6 +332,244 @@ class AgreesWithReleaseTests(unittest.TestCase):
         self.assertEqual(author, queue_checked.RELEASE_BOT)
 
 
+PR_NUMBER = 639
+PR_HEAD = "c0ffee00" + "3" * 32
+TREE = "a7ee0000" + "4" * 32
+OTHER_TREE = "0e7e0000" + "5" * 32
+PR_RUN = 47074144677
+MERGE_GROUP = {
+    **PUSH_TO_MAIN,
+    "GITHUB_EVENT_NAME": "merge_group",
+    "GITHUB_REF": f"refs/heads/gh-readonly-queue/main/pr-{PR_NUMBER}-{PARENT_SHA}",
+}
+
+
+RUN_BASE = "ba5e0000" + "7" * 32
+
+
+def pr_run(run_id=PR_RUN, base=RUN_BASE, number=PR_NUMBER, **changes):
+    """A pull_request run on PR_HEAD that merged it with `base`, as the API lists it."""
+    entry = {**run(head_sha=PR_HEAD, event="pull_request", run_id=run_id, **changes)}
+    entry["pull_requests"] = [] if base is None else [{"number": number, "base": {"sha": base}}]
+    return entry
+
+
+def job(name, conclusion="success"):
+    return {"name": name, "conclusion": conclusion}
+
+
+JOBS = [job("Changed files"), job("iOS tests"), job("iOS tests (Xcode 16)", "skipped"),
+        job("Carthage tests"), job("Fixture tests (SwiftTestingPackage)"),
+        job("Mutation testing fixture", "skipped"), job("CI gate")]
+
+
+def jobs_path(run_id=PR_RUN, page=1):
+    return f"{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page={page}"
+
+
+def pr_runs_path(sha=PR_HEAD):
+    return f"{REPO}/actions/workflows/CI.yml/runs?head_sha={sha}&event=pull_request&per_page=100"
+
+
+def queue_entry(tree=TREE, head_tree=TREE, parents=(PARENT_SHA,), compare="ahead",
+                pr_runs=None, jobs=None, extra_routes=None):
+    """The API as a merge_group run for pull request PR_NUMBER sees it: by default
+    the queue's commit SHA on PARENT_SHA has the tree of the pull request's head,
+    which contains PARENT_SHA, and whose CI run PR_RUN passed with JOBS."""
+    routes = {
+        f"{REPO}/pulls/{PR_NUMBER}": {"number": PR_NUMBER, "head": {"sha": PR_HEAD}},
+        f"{REPO}/git/commits/{SHA}": {"tree": {"sha": tree}, "parents": [{"sha": p} for p in parents]},
+        f"{REPO}/git/commits/{PR_HEAD}": {"tree": {"sha": head_tree}, "parents": [{"sha": GRANDPARENT_SHA}]},
+        f"{REPO}/compare/{PARENT_SHA}...{PR_HEAD}": {"status": compare},
+        f"{REPO}/compare/{RUN_BASE}...{PR_HEAD}": {"status": "ahead"},
+        pr_runs_path(): {"workflow_runs": [pr_run()] if pr_runs is None else pr_runs},
+        jobs_path(): {"total_count": len(JOBS if jobs is None else jobs), "jobs": JOBS if jobs is None else jobs},
+    }
+    routes.update(extra_routes or {})
+    return RoutedApi(routes)
+
+
+def passed(environ, api):
+    with redirect_stdout(io.StringIO()) as output:
+        result = queue_checked.pull_request_passed(environ, api)
+    return result, output.getvalue()
+
+
+class PullRequestPassedTests(unittest.TestCase):
+    def test_the_same_tree_as_a_passing_pull_request_run_skips_the_jobs_that_passed(self):
+        names, output = passed(MERGE_GROUP, queue_entry())
+        self.assertEqual(names, ["CI gate", "Carthage tests", "Changed files",
+                                 "Fixture tests (SwiftTestingPackage)", "iOS tests"])
+        self.assertIn(str(PR_RUN), output)
+        self.assertIn("(pr_passed): CI gate, Carthage tests", output)
+
+    def test_jobs_skipped_on_the_pull_request_still_run(self):
+        names, _ = passed(MERGE_GROUP, queue_entry())
+        self.assertNotIn("iOS tests (Xcode 16)", names)
+        self.assertNotIn("Mutation testing fixture", names)
+
+    def test_a_different_tree_runs_everything(self):
+        api = queue_entry(tree=OTHER_TREE)
+        names, output = passed(MERGE_GROUP, api)
+        self.assertEqual(names, [])
+        self.assertIn("main moved, or the queue groups pull requests", output)
+        self.assertNotIn(pr_runs_path(), api.paths)
+
+    def test_a_grouped_entry_runs_everything(self):
+        # The second entry of a group builds on the first entry's queue commit,
+        # which the pull request's head doesn't contain, so its tree has the
+        # first entry's changes too.
+        first_entry = "f1e57000" + "6" * 32
+        environ = {**MERGE_GROUP, "GITHUB_REF": f"refs/heads/gh-readonly-queue/main/pr-{PR_NUMBER}-{first_entry}"}
+        for api in [queue_entry(tree=OTHER_TREE, parents=(first_entry,)),
+                    queue_entry(parents=(first_entry,), compare="diverged",
+                                extra_routes={f"{REPO}/compare/{first_entry}...{PR_HEAD}": {"status": "diverged"}})]:
+            with self.subTest(paths=api.responses.keys()):
+                names, _ = passed(environ, api)
+                self.assertEqual(names, [])
+
+    def test_a_head_that_does_not_contain_the_queues_base_runs_everything(self):
+        for status in ["behind", "diverged", None]:
+            with self.subTest(status=status):
+                names, output = passed(MERGE_GROUP, queue_entry(compare=status))
+                self.assertEqual(names, [])
+                self.assertIn("does not contain the queue's base", output)
+
+    def test_the_head_being_the_base_counts(self):
+        names, _ = passed(MERGE_GROUP, queue_entry(compare="identical"))
+        self.assertIn("iOS tests", names)
+
+    def test_a_queue_commit_without_exactly_one_parent_runs_everything(self):
+        for parents in [(), (PARENT_SHA, GRANDPARENT_SHA)]:
+            with self.subTest(parents=parents):
+                names, _ = passed(MERGE_GROUP, queue_entry(parents=parents))
+                self.assertEqual(names, [])
+
+    def test_a_pull_request_run_that_failed_or_is_still_running_runs_everything(self):
+        for other in [pr_run(conclusion="failure"),
+                      pr_run(conclusion="cancelled"),
+                      pr_run(conclusion=None, status="in_progress"),
+                      pr_run(conclusion=None, status="queued"),
+                      pr_run(conclusion=None, status="completed"),
+                      run(head_sha=OTHER_SHA, event="pull_request"),
+                      run(head_sha=PR_HEAD, event="merge_group"),
+                      run(head_sha=PR_HEAD, event="push"),
+                      "not a run"]:
+            with self.subTest(run=other):
+                api = queue_entry(pr_runs=[other])
+                names, output = passed(MERGE_GROUP, api)
+                self.assertEqual(names, [])
+                self.assertIn("has not passed", output)
+                self.assertNotIn(jobs_path(), api.paths)
+
+    def test_a_newer_run_that_failed_or_is_still_going_beats_an_older_success(self):
+        for newer in [pr_run(run_id=PR_RUN + 5, conclusion="failure"),
+                      pr_run(run_id=PR_RUN + 5, conclusion=None, status="in_progress")]:
+            with self.subTest(newer=newer):
+                api = queue_entry(pr_runs=[pr_run(), newer])
+                names, _ = passed(MERGE_GROUP, api)
+                self.assertEqual(names, [])
+                self.assertNotIn(jobs_path(), api.paths)
+
+    def test_the_newest_run_is_the_one_read_when_it_passed(self):
+        newest = PR_RUN + 5
+        api = queue_entry(pr_runs=[pr_run(run_id=PR_RUN - 5, conclusion="failure"), pr_run(),
+                                   pr_run(run_id=newest)],
+                          extra_routes={jobs_path(newest): {"total_count": 1, "jobs": [job("iOS tests")]}})
+        names, _ = passed(MERGE_GROUP, api)
+        self.assertEqual(names, ["iOS tests"])
+
+    def test_a_run_that_merged_the_head_with_a_base_it_does_not_contain_runs_everything(self):
+        # The pull request targeted a support branch when the run started, so
+        # the run tested the head merged with that branch's files.
+        for status in ["behind", "diverged", None]:
+            with self.subTest(status=status):
+                api = queue_entry(extra_routes={f"{REPO}/compare/{RUN_BASE}...{PR_HEAD}": {"status": status}})
+                names, output = passed(MERGE_GROUP, api)
+                self.assertEqual(names, [])
+                self.assertIn("does not contain", output)
+                self.assertNotIn(jobs_path(), api.paths)
+
+    def test_a_run_that_records_no_base_for_the_pull_request_runs_everything(self):
+        for newest in [pr_run(base=None), pr_run(number=PR_NUMBER + 1),
+                       {**pr_run(), "pull_requests": None},
+                       {**pr_run(), "pull_requests": [{"number": PR_NUMBER, "base": {"sha": "x"}}]}]:
+            with self.subTest(newest=newest):
+                api = queue_entry(pr_runs=[newest])
+                names, output = passed(MERGE_GROUP, api)
+                self.assertEqual(names, [])
+                self.assertIn("records no base", output)
+
+    def test_jobs_are_read_page_by_page(self):
+        first = [job(f"Fixture tests (F{i})") for i in range(100)]
+        api = queue_entry(jobs=first, extra_routes={
+            jobs_path(): {"total_count": 101, "jobs": first},
+            jobs_path(page=2): {"total_count": 101, "jobs": [job("iOS tests")]},
+        })
+        names, _ = passed(MERGE_GROUP, api)
+        self.assertEqual(len(names), 101)
+        self.assertIn("iOS tests", names)
+
+    def test_other_events_and_refs_never_look_anything_up(self):
+        for changes in [
+            {"GITHUB_EVENT_NAME": "push"},
+            {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/639/merge"},
+            {"GITHUB_EVENT_NAME": "schedule"},
+            {"GITHUB_EVENT_NAME": "workflow_dispatch"},
+            {"GITHUB_EVENT_NAME": ""},
+        ]:
+            with self.subTest(changes=changes):
+                api = queue_entry()
+                names, _ = passed({**MERGE_GROUP, **changes}, api)
+                self.assertEqual(names, [])
+                self.assertEqual(api.paths, [])
+
+    def test_bad_inputs_run_everything_with_a_warning(self):
+        for changes in [
+            {"GITHUB_REF": "refs/heads/gh-readonly-queue/support/5.x/pr-639-" + PARENT_SHA},
+            {"GITHUB_REF": "refs/heads/gh-readonly-queue/main/pr-639-x"},
+            {"GITHUB_REF": "refs/heads/gh-readonly-queue/main/pr-0-" + PARENT_SHA},
+            {"GITHUB_REF": "refs/heads/main"},
+            {"GITHUB_SHA": "6e88c33a"},
+            {"GITHUB_REPOSITORY": "cucumberswift"},
+            {"GITHUB_WORKFLOW_REF": ""},
+        ]:
+            with self.subTest(changes=changes):
+                api = queue_entry()
+                names, output = passed({**MERGE_GROUP, **changes}, api)
+                self.assertEqual(names, [])
+                self.assertIn("::warning::Running the full CI", output)
+                self.assertEqual(api.paths, [])
+
+    def test_lookup_failures_run_everything_with_a_warning(self):
+        for routes in [
+            {f"{REPO}/pulls/{PR_NUMBER}": {"head": {}}},
+            {f"{REPO}/git/commits/{SHA}": {"parents": []}},
+            {f"{REPO}/git/commits/{PR_HEAD}": None},
+            {pr_runs_path(): {"workflow_runs": None}},
+            {jobs_path(): {"jobs": "x"}},
+            {jobs_path(): {"total_count": 600, "jobs": [job("iOS tests")] * 100}},
+        ]:
+            with self.subTest(routes=routes):
+                api = queue_entry(extra_routes=routes)
+                for page in range(2, queue_checked.MAX_JOB_PAGES + 1):
+                    api.responses.setdefault(jobs_path(page=page), {"total_count": 600, "jobs": [job("x")] * 100})
+                names, output = passed(MERGE_GROUP, api)
+                self.assertEqual(names, [])
+                self.assertIn("::warning::Running the full CI", output)
+
+    def test_an_api_failure_runs_everything_with_a_warning(self):
+        names, output = passed(MERGE_GROUP, FakeApi(error="HTTP 403"))
+        self.assertEqual(names, [])
+        self.assertIn("HTTP 403", output)
+
+    def test_a_merge_group_run_is_never_queue_checked(self):
+        api = queue_entry()
+        result, _ = decide(MERGE_GROUP, api)
+        self.assertFalse(result)
+        self.assertEqual(api.paths, [])
+
+
 class NotAPushToMainTests(unittest.TestCase):
     def test_other_events_and_branches_never_look_anything_up(self):
         for changes in [
@@ -401,15 +640,24 @@ class MainTests(unittest.TestCase):
             return queue_checked.main()
 
     def test_writes_true_when_checked_and_false_otherwise(self):
-        for checked, written in [(queue_checked.QUEUE, "queue_checked=true\nversion_commit=false\n"),
-                                 (queue_checked.VERSION, "queue_checked=true\nversion_commit=true\n"),
-                                 (queue_checked.NOT_CHECKED, "queue_checked=false\nversion_commit=false\n")]:
+        for checked, written in [(queue_checked.QUEUE, "queue_checked=true\nversion_commit=false\npr_passed=[]\n"),
+                                 (queue_checked.VERSION, "queue_checked=true\nversion_commit=true\npr_passed=[]\n"),
+                                 (queue_checked.NOT_CHECKED, "queue_checked=false\nversion_commit=false\npr_passed=[]\n")]:
             with self.subTest(checked=checked):
                 if os.path.exists(self.output):
                     os.remove(self.output)
                 self.assertEqual(self.main({"GITHUB_OUTPUT": self.output}, checked), 0)
                 with open(self.output, encoding="utf-8") as handle:
                     self.assertEqual(handle.read(), written)
+
+    def test_writes_the_jobs_the_pull_request_passed_as_one_json_line(self):
+        names = ["iOS tests", "Fixture tests (SwiftTestingPackage)", 'A "quoted" name']
+        with mock.patch.object(queue_checked, "pull_request_passed", return_value=names):
+            self.assertEqual(self.main({"GITHUB_OUTPUT": self.output}, queue_checked.NOT_CHECKED), 0)
+        with open(self.output, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(json.loads(lines[2].removeprefix("pr_passed=")), names)
 
     def test_no_output_file_fails(self):
         self.assertEqual(self.main({}, True), 1)

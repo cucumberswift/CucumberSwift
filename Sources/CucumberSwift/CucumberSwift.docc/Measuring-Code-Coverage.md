@@ -27,10 +27,10 @@ CucumberSwift coverage: Arithmetic: 71% of the code its scenarios ran (15 of 21 
       19%            4     0.02s  Classifying a small number (line 19)
 ```
 
-A feature whose coverage is at or below 80% gets a warning on its `Feature:` line. Xcode shows it in the feature file, with the functions whose code no scenario ran:
+A feature whose coverage is at or below 80% gets a warning on its `Feature:` line, with the functions whose code no scenario ran. Xcode shows the warning in the feature file, and `swift test` and `xcodebuild test` print it with the feature file and line:
 
 ```
-Feature coverage 71%: its scenarios ran 15 of the 21 regions in the 6 functions they entered (warning at or below 80%). Not run: Calculator.classify(Int), 5 regions, entered by the scenario at line 19; Calculator.divide(_: Int, by: Int), 1 region, entered by the scenario at line 14.
+/path/to/Features/Arithmetic.feature:1: warning: Feature coverage 71%: its scenarios ran 15 of the 21 regions in the 6 functions they entered (warning at or below 80%). Not run: Calculator.classify(Int), 5 regions, entered by the scenario at line 19; Calculator.divide(_: Int, by: Int), 1 region, entered by the scenario at line 14.
 ```
 
 A warning doesn't fail a test. To fail the features with low coverage, set an error level, as <doc:#Fail-a-test-on-low-coverage> shows. Xcode's and `swift test`'s own coverage report for the whole run is unchanged.
@@ -42,7 +42,7 @@ The XCTest runner records a feature's issues in tests of its own, which run afte
 - `Coverage`, for the coverage warning or error.
 - `Redundancy`, for the redundancy warning or error, and the warnings on the scenarios that add no coverage of their own.
 
-With the XCTest runner, an error fails its test, and the scenarios pass or fail on their own steps. With parallel testing, a feature can end after its worker's last test, where an error couldn't fail a test, so the runner scores nothing while it runs. <doc:#Merge-parallel-and-sharded-runs> scores the workers' runs together after the tests. The Swift Testing runner prints each issue with its feature file and line instead, because Xcode stops the test process when a suite records an issue. Its errors don't fail a test, unless you set `Cucumber.coverageRecordsIssuesInSuites`, as <doc:#Fail-a-test-on-low-coverage> shows.
+With the XCTest runner, an error fails its test, and the scenarios pass or fail on their own steps. The XCTest runner also prints each warning, because `swift test` and `xcodebuild test` print the errors that a test records but not its warnings. With parallel testing, a feature can end after its worker's last test, where an error couldn't fail a test, so the runner scores nothing while it runs. <doc:#Merge-parallel-and-sharded-runs> scores the workers' runs together after the tests. The Swift Testing runner prints each issue with its feature file and line instead, because Xcode stops the test process when a suite records an issue. Its errors don't fail a test, unless you set `Cucumber.coverageRecordsIssuesInSuites`, as <doc:#Fail-a-test-on-low-coverage> shows.
 
 ### Set it in code
 
@@ -66,6 +66,8 @@ A feature's coverage is measured by how much of the code under test that its sce
 CucumberSwift counts code in regions, as Xcode's coverage report does. A region is a stretch of code that always runs as a whole, such as the body of an `if`.
 
 Each scenario's share is its part of the feature's coverage, and the shares add up to it. A region that one scenario ran counts in full for that scenario. A region that several scenarios ran is split evenly between them. **Own regions** is the number of regions that no other scenario ran, and **Time** is how long the scenario took. A scenario with a large share and a short time tests a lot for its cost. A scenario with no own regions runs only code that other scenarios run too.
+
+A scenario's regions include the code that its `BeforeScenario` and `AfterScenario` hooks run, and its time includes the time they take. The code that `BeforeFeature` and `AfterFeature` hooks run counts toward no scenario, because those hooks run once for the whole feature. Both the XCTest and Swift Testing runners count hooks this way.
 
 The coverage message names up to 3 functions with code that no scenario ran, the most first, and the lines of the scenarios that entered each one. To raise the coverage, extend one of those scenarios or add a scenario that takes the other path.
 
@@ -216,9 +218,9 @@ The Swift Testing runner can't score scenarios that run at the same time in one 
 
 The Swift Testing runner runs scenarios one at a time while coverage is on, as <doc:Running-Feature-Files-With-Swift-Testing#Run-scenarios-in-parallel> describes. With `auto`, coverage stays off when you turn on parallel testing, and CucumberSwift prints one line that says why. An explicit `true` runs the scenarios one at a time. The XCTest runner is not affected.
 
-A feature whose scenarios run no measured code, such as a UI test whose app runs in another process, gets no coverage or redundancy issue.
+A feature whose scenarios run no measured code has no scores. Its summary says so, and it gets a coverage warning on its `Feature:` line, or on its `Rule:` line for a Rule. A UI test's app runs in another process, so its code is not measured. Your tests' own files are not measured unless `Cucumber.coverageSources` names them, as <doc:#Choose-the-code-to-measure> shows. The warning gives both causes and tells you to set `Cucumber.coverageSources`. A run in which no scenario ran measured code also prints one line at its end with both causes. The summary, the warning and that line need scores: with the XCTest runner's parallel testing, or with a build whose coverage map CucumberSwift can't read, the run prints why it has no scores instead. To turn the warning off, set both coverage levels to `.off`, or set `CUCUMBER_COVERAGE` to `NO`. A `Cucumber.coverage = true` in `setupSteps()` overrides `CUCUMBER_COVERAGE`, so set `Cucumber.coverage = false` there instead.
 
-The warnings need Xcode 26 with XCTest. With an earlier version, CucumberSwift prints each warning instead, and still records the errors.
+The XCTest runner prints each warning on the command line with every Xcode version. With Xcode 26 and later it also records each warning in the feature's `Coverage` or `Redundancy` test, because the warning severity of `XCTIssue` needs Xcode 26. With an earlier Xcode, it records only the errors.
 
 CucumberSwift measures coverage with Xcode 16.0 and later, including Xcode 26, in both test runners. It reads versions 6 and 7 of LLVM's coverage mapping format, and writes versions 8 and 10 of LLVM's profile format. Xcode 16.0 to 16.2 use versions 6 and 8, and Xcode 16.3 and later use versions 7 and 10. When a binary has another version, CucumberSwift prints the cause. It measures only the binaries built with code coverage, so it doesn't measure a prebuilt framework, such as a closed-source SDK.
 

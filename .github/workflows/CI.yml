@@ -14,7 +14,8 @@ name: CI
 # every nightly and manual run (see parallel_tests). A manual run's inputs can
 # narrow the parallel tests to some combinations, and skip every other job.
 # The tests on tvOS, on watchOS and on the oldest Simulator runtimes run only in
-# the nightly and manual runs (tvOS and watchOS tests, Older runtime tests); pull
+# the nightly and manual runs (tvOS and watchOS tests, Older runtime tests), and so
+# does mutation testing on Mac Catalyst, tvOS and watchOS; pull
 # requests build for tvOS (#271) and watchOS (#269) in Catalyst tests, and build
 # every library target for both in Build for watchOS and tvOS (#600).
 #
@@ -31,6 +32,19 @@ name: CI
 # the parallel tests too (version_commit; #400). A push to main with no passing
 # queue run, such as an admin's direct push, and pushes to support/N.x, nightly
 # and manual runs run everything.
+#
+# The merge queue itself skips the jobs the pull request's own run already
+# passed on the same tree (#639). When main hasn't moved since the pull request
+# was last updated, the queue's commit has the same tree as the pull request's
+# head, so queue_checked.py looks up that head's pull_request run of this
+# workflow. If it passed, the script lists the jobs that passed in it
+# (pr_passed), and each of those jobs skips in the queue, as do those entries of
+# the Carthage, Catalyst, Bazel and fixture matrices. The jobs that run only
+# outside pull requests, such as the Xcode 16 variants and the oldest Bazel,
+# never pass there, so they still run, and so does a job the pull request
+# skipped, such as the mutation testing fixture. A queue commit with another
+# tree, because main moved or the queue grouped it behind another entry, runs
+# everything.
 on:
   pull_request:
   merge_group:
@@ -116,7 +130,9 @@ jobs:
   # It also says whether the run changes a DocC catalog (catalog), so that SwiftPM
   # tests compiles the documentation's Swift examples on a run with no code too,
   # whether the parallel tests run (see parallel_tests), and whether a push to main
-  # is a commit the merge queue already checked (queue_checked, see the header).
+  # is a commit the merge queue already checked (queue_checked, see the header),
+  # and in the merge queue, which jobs the pull request's run passed on the same
+  # tree (pr_passed, a JSON list of job names, see the header).
   # Every job but the parallel tests skips on queue_checked; the parallel tests
   # skip on a version commit (version_commit) instead. Like the others, each
   # runs if this job fails. They also skip on a manual run with parallel_only, which
@@ -145,7 +161,9 @@ jobs:
       parallel_smoke: ${{ steps.matrix.outputs.parallel_smoke }}
       queue_checked: ${{ steps.queue.outputs.queue_checked }}
       version_commit: ${{ steps.queue.outputs.version_commit }}
+      pr_passed: ${{ steps.queue.outputs.pr_passed }}
       fixtures: ${{ steps.fixtures.outputs.fixtures }}
+      spi_builds: ${{ steps.spi.outputs.spi_builds }}
     steps:
       # The full history, for the merge base, but only the paths: the diffs read
       # no file contents.
@@ -158,7 +176,7 @@ jobs:
       - name: Decide whether this run changes code
         id: changes
         run: python3 .github/scripts/docs_only.py
-      - name: Decide whether the merge queue already checked this push
+      - name: Decide what the merge queue or the pull request already checked
         id: queue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -215,12 +233,40 @@ jobs:
           fi
           echo "Mutation testing fixture runs: $run"
           echo "mutation_code=$run" >> "$GITHUB_OUTPUT"
+      # Whether a pull request or a push changes what the Swift Package Index builds: its .spi.yml, the package
+      # manifests, the Xcode project at the root that xcodebuild opens instead of the package, the Objective-C
+      # target, the script that runs the index's build, or this workflow. Never in the merge queue, which the
+      # pull request has already checked. Always on a nightly or manual run.
+      - name: Decide whether the Swift Package Index builds run
+        id: spi
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          relevant='^(\.spi\.yml$|Package(@swift-[0-9.]+)?\.swift$|Project\.swift$|Tuist\.swift$|CucumberSwift\.xcodeproj/|Sources/CucumberSwiftObjC/|\.github/scripts/(spi_build\.py|keep-package-resolved\.sh)$|\.github/workflows/CI\.yml$)'
+          if [ "$EVENT" = merge_group ]; then
+            run=false
+          elif [ "$EVENT" != pull_request ] && [ "$EVENT" != push ]; then
+            run=true
+          elif [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            run=true
+          elif git diff --no-renames --name-only "$BASE" "$HEAD" | grep -qE "$relevant"; then
+            run=true
+          else
+            run=false
+          fi
+          echo "Swift Package Index builds run: $run"
+          echo "spi_builds=$run" >> "$GITHUB_OUTPUT"
       # The folders in Fixtures/, as a JSON list, for Fixture tests' matrix: one job each.
       # CarthageXCFramework and CoverageMergePackage are left out, as `mise run test-fixtures` leaves
       # them out: Carthage tests and Coverage merge fixture run them. Read from the commit's tree,
-      # which the sparse checkout has.
+      # which the sparse checkout has. In the merge queue, a fixture whose job passed on the pull
+      # request's run of the same tree is left out too (pr_passed, see the header).
       - name: List the fixtures
         id: fixtures
+        env:
+          PR_PASSED: ${{ steps.queue.outputs.pr_passed }}
         run: |
           fixtures=$(git ls-tree -d --name-only HEAD Fixtures/ | sed 's|^Fixtures/||' | grep -vxE 'CarthageXCFramework|CoverageMergePackage' \
             | python3 -c 'import json, sys; print(json.dumps([line.strip() for line in sys.stdin if line.strip()]))')
@@ -229,6 +275,10 @@ jobs:
             echo "::error::Found no fixtures in Fixtures/"
             exit 1
           fi
+          fixtures=$(FIXTURES="$fixtures" python3 -c 'import json, os
+          passed = set(json.loads(os.environ.get("PR_PASSED") or "[]"))
+          print(json.dumps([f for f in json.loads(os.environ["FIXTURES"]) if f"Fixture tests ({f})" not in passed]))')
+          echo "Fixtures to run: $fixtures"
           echo "fixtures=$fixtures" >> "$GITHUB_OUTPUT"
       # Whether a pull request or a push changes the coverage merge: the code that writes the coverage files and
       # scores them, the cucumberswift-cli tool, its fixture and script, the package manifests or this workflow. Not
@@ -267,7 +317,7 @@ jobs:
   docs:
     name: Docs
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.scripts_only != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.scripts_only != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Docs') && !inputs.parallel_only }}
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
@@ -319,7 +369,7 @@ jobs:
   ios_tests:
     name: iOS tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'iOS tests') && !inputs.parallel_only }}
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -387,7 +437,7 @@ jobs:
   project_checks:
     name: Project checks
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Project checks') && !inputs.parallel_only }}
     runs-on: macos-15
     timeout-minutes: 30
     permissions:
@@ -429,7 +479,7 @@ jobs:
   script_tests:
     name: Script tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Script tests') && !inputs.parallel_only }}
     runs-on: ubuntu-24.04
     # 10, not 5: the last step pulls the Swift image.
     timeout-minutes: 10
@@ -471,7 +521,7 @@ jobs:
   workflow_checks:
     name: Workflow checks
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Workflow checks') && !inputs.parallel_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -566,6 +616,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os":"macos-26","variant":""}]'
+          || contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Carthage tests')
+          && '[{"os":"macos-15","xcode":"16.0","variant":" (Xcode 16)","ios_platform":true,"tuist_developer_dir":"/Applications/Xcode_26.2.app/Contents/Developer"}]'
           || '[{"os":"macos-26","variant":""},{"os":"macos-15","xcode":"16.0","variant":" (Xcode 16)","ios_platform":true,"tuist_developer_dir":"/Applications/Xcode_26.2.app/Contents/Developer"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -677,6 +729,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os":"macos-26","variant":""}]'
+          || contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Catalyst tests')
+          && '[{"os":"macos-15","xcode":"16.0","variant":" (Xcode 16)"}]'
           || '[{"os":"macos-26","variant":""},{"os":"macos-15","xcode":"16.0","variant":" (Xcode 16)"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -771,6 +825,35 @@ jobs:
             xcodebuild build -scheme CucumberSwift-Package -destination "generic/platform=$platform Simulator" \
               -skipPackagePluginValidation -skipMacroValidation -quiet
           done
+
+  # The Swift Package Index's build for each Apple platform it builds (#625): the same
+  # xcodebuild command, for the scheme it picks, with SPI_BUILD set, from a copy of the files git
+  # tracks, as its clone has them. .github/scripts/spi_build.py picks the scheme as the index does:
+  # one named in .spi.yml builds in the Xcode project at the root, which has no -Package scheme, so
+  # .spi.yml names none, and the index removes the project and builds CucumberSwift-Package. Each
+  # platform builds every product, the macros included, so it is slow: the job runs when a change
+  # touches what the index builds, and in nightly and manual runs, never in the merge queue.
+  # The newest Xcode, on macos-26, with the platforms it comes with. Not a required check.
+  spi_builds:
+    name: Swift Package Index builds
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.spi_builds == 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -E 'iOS|macOS|tvOS|visionOS|watchOS' || true
+      - name: Find the scheme the index builds on each platform
+        run: python3 .github/scripts/spi_build.py --list-only ios macos-xcodebuild tvos visionos watchos
+      - name: Run the index's build on each platform
+        run: python3 .github/scripts/spi_build.py ios macos-xcodebuild tvos visionos watchos
 
   # The tests on a tvOS Simulator (#271): the CucumberSwift scheme's test bundles, as iOS tests
   # runs them, then the consumer test packages, which build CucumberSwift as a Swift package.
@@ -1088,7 +1171,7 @@ jobs:
   swiftpm_tests:
     name: SwiftPM tests
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.no_code != 'true' || needs.changes.outputs.catalog == 'true') && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && (needs.changes.outputs.no_code != 'true' || needs.changes.outputs.catalog == 'true') && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'SwiftPM tests') && !inputs.parallel_only }}
     runs-on: macos-15
     # Typical runs take 14 to 19 minutes; 30 leaves room for a slow runner (#609).
     timeout-minutes: 30
@@ -1197,7 +1280,7 @@ jobs:
   fixture_test:
     name: Fixture tests (${{ matrix.fixture }})
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && needs.changes.outputs.fixtures != '[]' && !inputs.parallel_only }}
     runs-on: macos-26
     timeout-minutes: 30
     permissions:
@@ -1234,7 +1317,30 @@ jobs:
         env:
           FIXTURE: ${{ matrix.fixture }}
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+          # On a pull request, a fixture with a Proof.xctestplan keeps its attachments and saves its result
+          # bundle here. Other runs leave this empty, so they run the fixture's default plan.
+          PROOF_RESULT_BUNDLE: ${{ github.event_name == 'pull_request' && format('{0}/proof.xcresult', runner.temp) || '' }}
         run: mise run test-fixtures "$FIXTURE"
+      # The proof of a pull request (#604): what the tests of a fixture with a Proof.xctestplan attached.
+      # Only the exported files are uploaded, not the result bundle, and only for seven days.
+      # A failed test can still leave a result bundle, which the export reads. Without a bundle, such as when
+      # the project failed to generate, the export has nothing to read and the upload has nothing to send.
+      - name: Export the proof's attachments
+        id: proof_export
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && hashFiles(format('Fixtures/{0}/Proof.xctestplan', matrix.fixture)) != '' }}
+        run: |
+          if [ -d "$RUNNER_TEMP/proof.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/proof.xcresult" --output-path "$RUNNER_TEMP/proof"
+            echo "exported=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload the proof
+        if: ${{ !cancelled() && steps.proof_export.outputs.exported == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proof-${{ matrix.fixture }}
+          path: ${{ runner.temp }}/proof
+          retention-days: 7
+          if-no-files-found: error
 
   # The image's Swift is 6.3 or later, which SwiftPM tests' macos-15 doesn't have: the Swift Testing
   # runner then reports a skipped scenario case with Test.cancel. The script fails if a test ends
@@ -1242,7 +1348,7 @@ jobs:
   swift_6_3_tests:
     name: Swift 6.3 tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Swift 6.3 tests') && !inputs.parallel_only }}
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
@@ -1265,7 +1371,7 @@ jobs:
   coverage_merge_fixture:
     name: Coverage merge fixture
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.coverage_merge == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Coverage merge fixture') && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.coverage_merge == 'true') }}
     runs-on: macos-26
     timeout-minutes: 30
     permissions:
@@ -1299,7 +1405,7 @@ jobs:
   mutation_fixture:
     name: Mutation testing fixture
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mutation_code == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Mutation testing fixture') && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mutation_code == 'true') }}
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -1378,7 +1484,7 @@ jobs:
   fixture_tests:
     name: Fixture tests
     needs: [changes, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture]
-    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !inputs.parallel_only }}
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Fixture tests') && !inputs.parallel_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -1401,6 +1507,127 @@ jobs:
             echo "::error::A fixture's job, Swift 6.3 tests, the coverage merge fixture or the mutation testing fixture didn't pass: see the jobs above."
             exit 1
           fi
+
+  # Mutation testing on an Xcode project with an iOS Simulator as the test destination (#536): the same mutants with the
+  # same statuses as the macOS run in Fixture tests. The run script's build runs on the Mac, and the tests run on the
+  # Simulator. It runs in parallel with Fixture tests, on the same events as that job's mutation steps: the merge queue,
+  # nightly and manual runs, and a pull request that changes mutation testing (mutation_code, from the changes job).
+  mutation_ios_tests:
+    name: Mutation tests (iOS)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.no_code != 'true' && needs.changes.outputs.queue_checked != 'true' && !contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Mutation tests (iOS)') && !inputs.parallel_only && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mutation_code == 'true') }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i 'ios' || true
+      - name: Install mise
+        run: command -v mise || brew install mise
+      - name: Install the pinned Tuist
+        env:
+          # mise verifies the download's checksum through the GitHub API.
+          GITHUB_TOKEN: ${{ github.token }}
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          mise --version
+          mise install
+      # A pull request runs the tool that this action builds once, with a cache that every job running the tool shares
+      # (.github/actions/mutation-tool/action.yml). The other events run `swift run`, as the script does without
+      # MUTATION_TOOL.
+      - name: Build the mutation testing tool
+        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.mutation_code == 'true' }}
+        uses: ./.github/actions/mutation-tool
+      - name: Run mutation testing on the Xcode project fixture with an iOS Simulator
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation-xcode-ios"
+          destination=$(.github/scripts/simulator-destination.sh "iOS Simulator")
+          # Boots the Simulator once, so that none of the run's xcodebuild test actions boots it again.
+          xcrun simctl boot "${destination##*id=}" || true
+          xcrun simctl bootstatus "${destination##*id=}" -b
+          MUTATION_DESTINATION="$destination" .github/scripts/mutation-xcode-fixture.sh "$RUNNER_TEMP/mutation-xcode-ios"
+      # The reports show which scenario killed which mutant, which the job's own output doesn't. Only on a failure.
+      - name: Upload the Xcode mutation testing reports and log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-testing-xcode-ios
+          path: |
+            ${{ runner.temp }}/mutation-xcode-ios/mutation-MutationTestingTuist
+            ${{ runner.temp }}/mutation-xcode-ios/mutation-MutationTestingTuist-build.log
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # Mutation testing on an Xcode project with the destinations that pull requests don't run (#536): Mac Catalyst, a tvOS
+  # Simulator and a watchOS Simulator. Fixture tests runs macOS, and Mutation tests (iOS) an iOS Simulator. Each run must find the same mutants
+  # with the same statuses as macOS. Nightly and manual runs only, because the three runs take about 45 minutes.
+  mutation_destinations_tests:
+    name: Mutation tests (Catalyst, tvOS and watchOS)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.parallel_only }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i -E 'tvos|watchos' || true
+      - name: Install mise
+        run: command -v mise || brew install mise
+      - name: Install the pinned Tuist
+        env:
+          # mise verifies the download's checksum through the GitHub API.
+          GITHUB_TOKEN: ${{ github.token }}
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          mise --version
+          mise install
+      - name: Run mutation testing on the Xcode project fixture with Mac Catalyst
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation-xcode-catalyst"
+          MUTATION_DESTINATION="platform=macOS,variant=Mac Catalyst" .github/scripts/mutation-xcode-fixture.sh "$RUNNER_TEMP/mutation-xcode-catalyst"
+      - name: Run mutation testing on the Xcode project fixture with a tvOS Simulator
+        if: ${{ !cancelled() }}
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation-xcode-tvos"
+          destination=$(.github/scripts/simulator-destination.sh "tvOS Simulator")
+          MUTATION_DESTINATION="$destination" .github/scripts/mutation-xcode-fixture.sh "$RUNNER_TEMP/mutation-xcode-tvos"
+      - name: Run mutation testing on the Xcode project fixture with a watchOS Simulator
+        if: ${{ !cancelled() }}
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation-xcode-watchos"
+          destination=$(.github/scripts/simulator-destination.sh "watchOS Simulator")
+          MUTATION_DESTINATION="$destination" .github/scripts/mutation-xcode-fixture.sh "$RUNNER_TEMP/mutation-xcode-watchos"
+      # The reports show which scenario killed which mutant, which the job's own output doesn't. Only on a failure.
+      - name: Upload the Xcode mutation testing reports and logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-testing-xcode-destinations
+          path: |
+            ${{ runner.temp }}/mutation-xcode-*/mutation-MutationTestingTuist
+            ${{ runner.temp }}/mutation-xcode-*/mutation-MutationTestingTuist-build.log
+          if-no-files-found: ignore
+          retention-days: 3
 
   # Checks the Bazel module the way a Bazel project uses it, so BUILD.bazel and
   # MODULE.bazel cannot drift from Package.swift or break for consumers:
@@ -1428,6 +1655,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"bazel":"","variant":""}]'
+          || contains(fromJSON(needs.changes.outputs.pr_passed || '[]'), 'Bazel tests')
+          && '[{"bazel":"8.x","variant":" (oldest Bazel)"}]'
           || '[{"bazel":"","variant":""},{"bazel":"8.x","variant":" (oldest Bazel)"}]') }}
     env:
       # The runner's `bazel` is Bazelisk, which runs this version, or .bazelversion.
@@ -1592,7 +1821,7 @@ jobs:
   # every merge queue entry. A job without a matrix, so it always reports under this name.
   ci_gate:
     name: CI gate
-    needs: [changes, docs, coverage_no_code, ios_tests, ios_tests_xcode16, project_checks, script_tests, workflow_checks, carthage_tests, catalyst_tests, build_watchos_tvos, tvos_watchos_tests, older_runtime_tests, parallel_smoke, parallel_tests, swiftpm_tests, fixture_tests, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture, bazel_tests]
+    needs: [changes, docs, coverage_no_code, ios_tests, ios_tests_xcode16, project_checks, script_tests, workflow_checks, carthage_tests, catalyst_tests, build_watchos_tvos, spi_builds, tvos_watchos_tests, older_runtime_tests, parallel_smoke, parallel_tests, swiftpm_tests, fixture_tests, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture, bazel_tests, mutation_ios_tests, mutation_destinations_tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1620,7 +1849,7 @@ jobs:
   # issues.
   nightly_report:
     name: Report the nightly run
-    needs: [changes, docs, coverage_no_code, ios_tests, ios_tests_xcode16, project_checks, script_tests, workflow_checks, carthage_tests, catalyst_tests, build_watchos_tvos, tvos_watchos_tests, older_runtime_tests, parallel_smoke, parallel_tests, swiftpm_tests, fixture_tests, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture, bazel_tests, ci_gate]
+    needs: [changes, docs, coverage_no_code, ios_tests, ios_tests_xcode16, project_checks, script_tests, workflow_checks, carthage_tests, catalyst_tests, build_watchos_tvos, spi_builds, tvos_watchos_tests, older_runtime_tests, parallel_smoke, parallel_tests, swiftpm_tests, fixture_tests, fixture_test, swift_6_3_tests, coverage_merge_fixture, mutation_fixture, bazel_tests, mutation_ios_tests, mutation_destinations_tests, ci_gate]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -50,6 +50,8 @@ description = "Build and test every project in Fixtures/"
 # runs with the selected Xcode elsewhere.
 # A Swift package fixture with a swift-test-arguments file runs `swift test` with the arguments it gives,
 # such as --enable-code-coverage.
+# A fixture with an environment file runs its tests with the variables it gives, one NAME=value a line, such
+# as SWIFT_TESTING_XCTEST_INTEROP_MODE=complete. CucumberSwift leaves that mode to the project (#562).
 # A fixture's output must have no warnings from CucumberSwift other than those its expected-warnings
 # lists, and every one of those (.github/scripts/fixture-warnings.sh). A fixture that uses the
 # CucumberSwiftLint plugin must show that the plugin ran: its stamps are deleted first, since the
@@ -69,6 +71,8 @@ description = "Build and test every project in Fixtures/"
 # A Swift package fixture with expected-conversion is then converted with Convert to Gherkin Macros:
 # its report must have each line expected-conversion lists, and the converted tests must pass, with no
 # warnings from CucumberSwift either, and run as many tests as expected-tests lists. Its Swift files are put back as they were afterwards.
+# A Tuist fixture with a Proof.xctestplan runs it, instead of the scheme's default plan, when PROOF_RESULT_BUNDLE
+# names a path: the plan keeps every attachment, and the result bundle is saved at that path.
 # Folder names in Fixtures/ after the task's name run only those fixtures, such as
 # `mise run test-fixtures SwiftTestingPackage`; with none, it runs them all. A name that isn't a
 # fixture is an error, so that a typo fails instead of passing with nothing run. Our CI runs each
@@ -82,6 +86,16 @@ expect_all() {
     [ -z "$expected" ] && continue
     if ! grep -qF "$expected" "$2"; then
       echo "error: $name: the output does not contain, as $(basename "$1") requires: $expected"
+      exit 1
+    fi
+  done
+}
+# Fails if any line of $1, other than comments and blank lines, is in the output $2.
+expect_none() {
+  grep -v '^#' "$1" | while IFS= read -r forbidden; do
+    [ -z "$forbidden" ] && continue
+    if grep -qF "$forbidden" "$2"; then
+      echo "error: $name: the output contains, as $(basename "$1") forbids: $forbidden"
       exit 1
     fi
   done
@@ -134,6 +148,14 @@ for fixture in Fixtures/*/; do
   log=$(mktemp)
   status=0
   build="$fixture/.build"
+  # The variables the fixture's environment file gives, for `swift test`, and with the TEST_RUNNER_ prefix that
+  # xcodebuild test passes on without it. Values have no spaces.
+  swift_test_env=
+  xcodebuild_env=
+  if [ -f "$fixture/environment" ]; then
+    swift_test_env=$(grep -v '^#' "$fixture/environment" | grep '=' || true)
+    xcodebuild_env=$(echo "$swift_test_env" | sed '/^$/d; s/^/TEST_RUNNER_/')
+  fi
   # `swift test` passes its environment to the tests, and `xcodebuild test` passes TEST_RUNNER_ variables
   # without the prefix. A fixture with expected-report writes to the caller's path, or to a new one.
   report=
@@ -162,7 +184,7 @@ for fixture in Fixtures/*/; do
     swift_test_arguments=
     if [ -f "$fixture/swift-test-arguments" ]; then swift_test_arguments=$(cat "$fixture/swift-test-arguments"); fi
     # shellcheck disable=SC2086
-    with_xcode swift test --package-path "$fixture" $swift_test_arguments > "$log" 2>&1 || status=$?
+    with_xcode env $swift_test_env swift test --package-path "$fixture" $swift_test_arguments > "$log" 2>&1 || status=$?
   fi
   if [ -f "$fixture/Project.swift" ]; then
     destination='platform=macOS'
@@ -173,10 +195,21 @@ for fixture in Fixtures/*/; do
     find "$build" -name '*.lint-stamp' -delete 2>/dev/null || true
     # Resolving the project rewrites the checkout's Package.resolved, so each step puts it back.
     with_xcode .github/scripts/keep-package-resolved.sh tuist generate --no-open --path "$fixture"
-    with_xcode .github/scripts/keep-package-resolved.sh xcodebuild test -project "$fixture/$name.xcodeproj" -scheme "$name" -destination "$destination" \
-      -derivedDataPath "$build" -skipMacroValidation CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 || status=$?
+    # Our CI's proof job sets PROOF_RESULT_BUNDLE. A fixture with a Proof.xctestplan then runs that plan, which keeps
+    # every attachment, and saves the result bundle there for `xcrun xcresulttool export attachments`.
+    # The arguments are the task's positional parameters, so a bundle path with spaces stays one argument.
+    set --
+    if [ -n "${PROOF_RESULT_BUNDLE:-}" ] && [ -f "$fixture/Proof.xctestplan" ]; then
+      rm -rf "$PROOF_RESULT_BUNDLE"
+      set -- -testPlan Proof -resultBundlePath "$PROOF_RESULT_BUNDLE"
+    fi
+    # shellcheck disable=SC2086
+    with_xcode env $xcodebuild_env .github/scripts/keep-package-resolved.sh xcodebuild test -project "$fixture/$name.xcodeproj" -scheme "$name" -destination "$destination" \
+      -derivedDataPath "$build" -skipMacroValidation CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1 || status=$?
   fi
   cat "$log"
+  # A forbidden-output file lists text that must not be in the output, such as the failure of a step that must not run.
+  if [ -f "$fixture/forbidden-output" ]; then expect_none "$fixture/forbidden-output" "$log"; fi
   if [ -f "$fixture/expected-failures" ]; then
     if [ "$status" -eq 0 ]; then
       echo "error: $name: its tests passed, but they should fail with each failure in expected-failures"
@@ -201,10 +234,12 @@ for fixture in Fixtures/*/; do
       rerun_status=0
       if [ -f "$fixture/Package.swift" ]; then
         rerun_tags=$(python3 .github/scripts/fixture_report.py get "$name" expected-report-rerun tags)
-        CUCUMBER_TAGS="$rerun_tags" with_xcode swift test --package-path "$fixture" > "$rerun_log" 2>&1 || rerun_status=$?
+        # shellcheck disable=SC2086
+        CUCUMBER_TAGS="$rerun_tags" with_xcode env $swift_test_env swift test --package-path "$fixture" > "$rerun_log" 2>&1 || rerun_status=$?
       else
         rerun_target=$(python3 .github/scripts/fixture_report.py get "$name" expected-report-rerun only-testing)
-        with_xcode .github/scripts/keep-package-resolved.sh xcodebuild test -project "$fixture/$name.xcodeproj" -scheme "$name" \
+        # shellcheck disable=SC2086
+        with_xcode env $xcodebuild_env .github/scripts/keep-package-resolved.sh xcodebuild test -project "$fixture/$name.xcodeproj" -scheme "$name" \
           -destination "$destination" -derivedDataPath "$build" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
           -only-testing:"$rerun_target" > "$rerun_log" 2>&1 || rerun_status=$?
       fi
@@ -262,7 +297,8 @@ for fixture in Fixtures/*/; do
     if [ "$conversion_status" -ne 0 ]; then exit "$conversion_status"; fi
     expect_all "$fixture/expected-conversion" "$conversion_log"
     converted_status=0
-    with_xcode swift test --package-path "$fixture" > "$conversion_log" 2>&1 || converted_status=$?
+    # shellcheck disable=SC2086
+    with_xcode env $swift_test_env swift test --package-path "$fixture" > "$conversion_log" 2>&1 || converted_status=$?
     cat "$conversion_log"
     cat "$conversion_log" >> "$log"
     if [ "$converted_status" -ne 0 ]; then

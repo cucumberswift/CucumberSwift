@@ -121,6 +121,12 @@ struct CoverageManifest: Codable, Equatable {
     var measured: [MeasuredFunction]?
     /// The levels the run checks its scores against.
     var settings: Settings?
+
+    /// Whether the run measures code, and scenarios ran, but none of them ran any of it, so that its scores measure
+    /// nothing.
+    var ranNoMeasuredCode: Bool {
+        problem == nil && measured != nil && !scenarios.isEmpty && scenarios.allSatisfy { $0.coverage?.regions.isEmpty ?? true }
+    }
 }
 
 extension CoverageManifest.Settings {
@@ -134,6 +140,7 @@ extension CoverageManifest.Settings {
         settings.redundancyWarningLevel = level(redundancyWarningLevel)
         settings.redundancyErrorLevel = level(redundancyErrorLevel)
         settings.redundantStepWarningLevel = level(redundantStepWarningLevel)
+        settings.sources = sources ?? []
         return settings
     }
 

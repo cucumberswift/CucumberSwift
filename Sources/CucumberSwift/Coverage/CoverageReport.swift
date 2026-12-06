@@ -32,6 +32,12 @@ struct CoverageIssue: Equatable {
     let file: URL?
     let line: Int
     var kind = Kind.coverage
+
+    /// The issue as a compiler prints a warning or an error, `file:line: warning: message`, which each
+    /// runner prints.
+    var printedLine: String {
+        "\(file?.path ?? ""):\(max(line, 1)): \(severity == .warning ? "warning" : "error"): \(message)"
+    }
 }
 
 /// A feature's scores as text: the summary that the run prints, and the issues for the scores past their levels.
@@ -43,6 +49,11 @@ struct CoverageReport {
 
     let scores: CoverageScores
     let settings: CoverageSettings
+
+    /// Whether the scenarios ran no measured code, so that the scores measure nothing.
+    var ranNoMeasuredCode: Bool {
+        scores.regionsInFunctionsRun == 0
+    }
 
     /// The severity of a score past a level, or nil. A lower score is worse for coverage, a higher one for
     /// redundancy.
@@ -76,9 +87,10 @@ struct CoverageReport {
     }
 
     /// The time the redundant scenarios took, of all the scenarios' time, such as ", about 4.2 s of 12.6 s
-    /// in redundant scenarios", or nothing with the redundancy score off.
+    /// in redundant scenarios", or nothing with the redundancy score off or no scenario redundant.
     static func wasted(_ scores: CoverageScores) -> String {
-        guard let wasted = scores.wastedTime else { return "" }
+        // Not the score: with mutation testing it also counts overlapping scenarios, which aren't redundant.
+        guard let wasted = scores.wastedTime, scores.scenarios.contains(where: \.addsNothing) else { return "" }
         return ", about \(seconds(wasted)) of \(seconds(scores.duration)) in redundant scenarios"
     }
 
@@ -127,7 +139,28 @@ struct CoverageReport {
         return (report.summary(name: "\(featureName) › \(rule.title)"), report.issues(file: file, line: rule.line, subject: "Rule"))
     }
 
+    /// Why scenarios ran no measured code, and what to set: the likely causes, with the files `sources` measures when
+    /// it's set.
+    static func noMeasuredCodeCause(sources: [String]) -> String {
+        guard sources.isEmpty else {
+            return "The code under test may run in another process, such as an app under UI test, or in files whose paths"
+                + " contain none of Cucumber.coverageSources: \(sources.joined(separator: ", ")). Set Cucumber.coverageSources,"
+                + " or CUCUMBER_COVERAGE_SOURCES, to parts of the paths of the files to measure."
+        }
+        return "The code under test may run in another process, such as an app under UI test, or only in your tests' files,"
+            + " which CucumberSwift measures only when Cucumber.coverageSources names them. Set Cucumber.coverageSources,"
+            + " or CUCUMBER_COVERAGE_SOURCES, to parts of the paths of the files to measure."
+    }
+
+    /// What a run prints when none of its scenarios ran measured code, with the likely causes and what to set.
+    static func noMeasuredCodeMessage(sources: [String]) -> String {
+        "CucumberSwift coverage: no scenario ran measured code, so no feature has scores. " + noMeasuredCodeCause(sources: sources)
+    }
+
     func summary(name: String) -> String {
+        guard !ranNoMeasuredCode else {
+            return "CucumberSwift coverage: \(name): its scenarios ran no measured code, so it has no scores"
+        }
         var header = "CucumberSwift coverage: \(name): \(Self.percent(scores.coverage)) of the code its scenarios ran"
             + " (\(scores.coveredRegions) of \(scores.regionsInFunctionsRun) regions in \(Self.count(scores.functionsRun, "function"))),"
             + " \(Self.percent(scores.coverageOfAllCode)) of all measured code"
@@ -155,9 +188,14 @@ struct CoverageReport {
     /// "Rule", that the scores are for, and at the line of each scenario that adds nothing of its own.
     func issues(file: URL?, line: Int, subject: String) -> [CoverageIssue] {
         var issues = [CoverageIssue]()
-        // Scenarios that ran no measured code, such as a UI test's, whose app runs in another process, have
-        // nothing to score.
-        guard scores.regionsInFunctionsRun > 0 else { return [] }
+        // Scenarios that ran no measured code, such as a UI test's, whose app runs in another process, have nothing to
+        // score. A warning says so, unless both coverage levels are off, so that the feature doesn't pass as if measured.
+        guard !ranNoMeasuredCode else {
+            guard settings.warningLevel != .off || settings.errorLevel != .off else { return [] }
+            let message = "\(subject) coverage: its scenarios ran no measured code, so it has no scores. "
+                + Self.noMeasuredCodeCause(sources: settings.sources)
+            return [CoverageIssue(severity: .warning, message: message, file: file, line: line, kind: .coverage)]
+        }
         if let severity = Self.severity(of: scores.coverage, warning: settings.warningLevel, error: settings.errorLevel, isLowerWorse: true) {
             var message = "\(subject) coverage \(Self.percent(scores.coverage)): its scenarios ran \(scores.coveredRegions) of the"
                 + " \(scores.regionsInFunctionsRun) regions in the \(Self.count(scores.functionsRun, "function")) they entered"

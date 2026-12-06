@@ -7,11 +7,17 @@
 //
 
 import Foundation
-#if canImport(MachO)
+#if canImport(MachO) && _pointerBitWidth(_64)
 import MachO
 #endif
 
-#if canImport(MachO)
+// Not with 32-bit pointers, as on watchOS devices (arm64_32): their images are 32-bit Mach-O, which this code doesn't
+// read, and MachO's functions take a 32-bit header there. A watchOS Simulator is arm64, so it is covered.
+// The condition is the pointer width, not `arch(arm64_32)`: with `!arch(arm64_32)` on these lines, the Swift
+// Package Index's build for generic/platform=watchOS (Xcode 26.4) still failed with the same error in the same
+// code (#625), and with `_pointerBitWidth(_64)` it succeeded. This file doesn't show why the architecture check
+// misses, so don't change the condition back without building for generic/platform=watchOS.
+#if canImport(MachO) && _pointerBitWidth(_64)
 /// Reads a loaded 64-bit Mach-O image: its sections, its UUID, and the private symbols in its symbol
 /// table, which `dlsym` can't find.
 struct MachImage {
@@ -178,7 +184,7 @@ struct ProfileCounters {
     /// Whether a binary loaded now was built with code coverage. It only looks for the counters' section,
     /// so it is cheap: `auto` coverage asks it before deciding to measure.
     static var isInstrumented: Bool {
-        #if canImport(MachO)
+        #if canImport(MachO) && _pointerBitWidth(_64)
         return (0..<_dyld_image_count()).contains { index in
             _dyld_get_image_header(index).map { header in
                 // Only 64-bit images, as `loaded()` reads.
@@ -195,7 +201,7 @@ struct ProfileCounters {
     /// The binaries loaded now that were built with code coverage. Empty when none was, or on a platform
     /// without Mach-O.
     static func loaded() -> ProfileCounters {
-        #if canImport(MachO)
+        #if canImport(MachO) && _pointerBitWidth(_64)
         var counters = ProfileCounters(binaries: [])
         for index in 0..<_dyld_image_count() {
             guard let header = _dyld_get_image_header(index), header.pointee.magic == MH_MAGIC_64,
