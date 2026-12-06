@@ -57,6 +57,28 @@ final class CoverageIssuesTests: XCTestCase {
         #endif
     }
 
+    // The warning for scenarios that ran no measured code (#638) is a coverage issue like the others, so the runner
+    // prints it, and records it with Xcode 26 and later.
+    func testTheWarningForScenariosThatRanNoMeasuredCodeIsPrintedAsWellAsRecorded() throws {
+        let code = MeasuredCode(functions: [MeasuredCode.Function(name: "Calculator.classify(Int)", file: "Calculator.swift", line: 15, regions: 0..<10)])
+        let scenario = CoverageScores.Scenario(name: "Tapping", line: 3, tags: [], duration: 1, regions: [])
+        let report = CoverageReport(scores: CoverageScores(scenarios: [scenario], code: code, isRedundancy: true), settings: CoverageSettings())
+        let issue = try XCTUnwrap(report.issues(file: file, line: 1, subject: "Feature").first)
+        XCTAssertEqual(issue.severity, .warning)
+
+        var printed = [String]()
+        capturing = true
+        issue.record(in: self) { printed.append($0) }
+        capturing = false
+        XCTAssertEqual(printed, ["\(file.path):1: warning: \(issue.message)"])
+        XCTAssertTrue(issue.message.hasPrefix("Feature coverage: its scenarios ran no measured code, so it has no scores."))
+        #if compiler(>=6.2)
+        XCTAssertEqual(recordedIssues.map(\.compactDescription), [issue.message])
+        #else
+        XCTAssertTrue(recordedIssues.isEmpty)
+        #endif
+    }
+
     func testAnErrorFailsTheTest() {
         let error = CoverageIssue(severity: .error, message: "Feature coverage 44%", file: file, line: 1)
         XCTAssertEqual(error.xcTestIssue.type, .assertionFailure)
