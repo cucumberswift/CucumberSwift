@@ -513,7 +513,7 @@ The `Feature`, `Scenario` and `Step` that an observer receives are this runner's
 
 - The test suite starts before the first scenario, and finishes after the last.
 - A feature starts with its first scenario that runs, after its `BeforeFeature` hooks. It finishes after its last scenario and its `AfterFeature` hooks. If `CUCUMBER_TAGS` filters out all of a feature's scenarios, the feature doesn't start.
-- A scenario starts before its hooks, and finishes after its `AfterScenario` hooks. It finishes `.failed` if a step or a hook failed.
+- A scenario starts before its `BeforeScenario` hooks, and finishes after its `AfterScenario` hooks, as in the XCTest runner. It finishes `.failed` if a step or a hook failed.
 - A step starts before its `BeforeStep` hooks, and finishes before its `AfterStep` hooks run, as in CucumberSwift. So an `AfterStep` hook that fails fails the scenario, not the step that the observers were told about.
 
 A step with no step definition finishes `.failed`, with the message that the runner records. An ambiguous step finishes `.ambiguous`. The events of 1 scenario arrive in order. Don't assume anything about the order of events from different scenarios.

@@ -67,6 +67,8 @@ CucumberSwift counts code in regions, as Xcode's coverage report does. A region 
 
 Each scenario's share is its part of the feature's coverage, and the shares add up to it. A region that one scenario ran counts in full for that scenario. A region that several scenarios ran is split evenly between them. **Own regions** is the number of regions that no other scenario ran, and **Time** is how long the scenario took. A scenario with a large share and a short time tests a lot for its cost. A scenario with no own regions runs only code that other scenarios run too.
 
+A scenario's regions include the code that its `BeforeScenario` and `AfterScenario` hooks run, and its time includes the time they take. The code that `BeforeFeature` and `AfterFeature` hooks run counts toward no scenario, because those hooks run once for the whole feature. Both the XCTest and Swift Testing runners count hooks this way.
+
 The coverage message names up to 3 functions with code that no scenario ran, the most first, and the lines of the scenarios that entered each one. To raise the coverage, extend one of those scenarios or add a scenario that takes the other path.
 
 ### Score each Rule on its own
