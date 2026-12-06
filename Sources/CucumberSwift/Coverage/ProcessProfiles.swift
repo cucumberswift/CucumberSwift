@@ -8,6 +8,116 @@
 
 import Foundation
 
+/// A raw profile that a process's profile runtime wrote, in continuous mode, as part of a file.
+private struct RawProfile {
+    static let magic: UInt64 = 0xFF6C_7072_6F66_7281
+    static let headerSize = 16 * 8
+    static let recordSize = 64
+
+    let version: UInt64
+    let data: [UInt8]
+    let names: [UInt8]
+    /// Where the counters and the bitmap are in the file, and their sizes.
+    let countersOffset: Int
+    let countersSize: Int
+    let bitmapOffset: Int
+    let bitmapSize: Int
+    let countersDelta: UInt64
+    let bitmapDelta: UInt64
+    let namesAddress: UInt64
+    /// Where the raw profile ends in the file, after its names and their padding.
+    let end: Int
+
+    /// The raw profile at `offset` in `bytes`, which start at `base` in the file. Nil when it isn't one, or the file
+    /// doesn't hold all of it yet.
+    init?(bytes: UnsafeRawBufferPointer, offset: Int, base: Int) {
+        guard offset + Self.headerSize <= bytes.count else { return nil }
+        func word(_ index: Int) -> UInt64 { bytes.loadUnaligned(fromByteOffset: offset + index * 8, as: UInt64.self) }
+        guard word(0) == Self.magic else { return nil }
+        let sizes = (0..<16).map { Int(truncatingIfNeeded: word($0)) }
+        // The header's words: version, binary IDs' size, data records, padding, counters, padding, bitmap bytes,
+        // padding, names' size, then the counters', the bitmap's and the names' places.
+        guard sizes[2] >= 0, sizes[3] >= 0, sizes[4] >= 0, sizes[5] >= 0, sizes[6] >= 0, sizes[7] >= 0, sizes[8] >= 0, sizes[9] >= 0
+        else { return nil }
+        let data = offset + Self.headerSize + sizes[2]
+        let counters = data + sizes[3] * Self.recordSize + sizes[4]
+        let bitmap = counters + sizes[5] * 8 + sizes[6]
+        let names = bitmap + sizes[7] + sizes[8]
+        let namesEnd = names + sizes[9]
+        guard namesEnd <= bytes.count else { return nil }
+        version = word(1)
+        self.data = [UInt8](bytes[data..<(data + sizes[3] * Self.recordSize)])
+        self.names = [UInt8](bytes[names..<namesEnd])
+        countersOffset = base + counters
+        countersSize = sizes[5] * 8
+        bitmapOffset = base + bitmap
+        bitmapSize = sizes[7]
+        countersDelta = word(10)
+        bitmapDelta = word(11)
+        namesAddress = word(12)
+        end = base + namesEnd + (8 - sizes[9] % 8) % 8
+    }
+}
+
+/// A process's raw profile file, which its profile runtime adds a raw profile to for each binary built with code
+/// coverage that the process loads. Each raw profile starts at a page boundary.
+private final class ProfileFile {
+    private let descriptor: Int32
+    private let name: String
+    /// Where to look for the next raw profile.
+    private var next = 0
+    private(set) var problem: String?
+
+    init?(url: URL) {
+        descriptor = open(url.path, O_RDONLY)
+        guard descriptor >= 0 else { return nil }
+        name = url.lastPathComponent
+    }
+
+    deinit {
+        close(descriptor)
+    }
+
+    /// `count` bytes at `offset` in the file, or nil if it doesn't hold them.
+    func read(at offset: Int, count length: Int) -> [UInt8]? {
+        guard length >= 1 else { return [] }
+        var bytes = [UInt8](repeating: 0, count: length)
+        let read = bytes.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, length, off_t(offset)) }
+        return read == length ? bytes : nil
+    }
+
+    /// The raw profiles added to the file since the last call.
+    func readNewProfiles() -> [RawProfile] {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return [] }
+        let size = Int(info.st_size)
+        guard size > next, let bytes = read(at: next, count: size - next) else { return [] }
+        let base = next
+        var profiles = [RawProfile]()
+        bytes.withUnsafeBytes { bytes in
+            // The smallest page size, so that a raw profile is found whatever the page size of the process.
+            let page = 4_096
+            var offset = 0
+            while offset + RawProfile.headerSize <= bytes.count {
+                if bytes.loadUnaligned(fromByteOffset: offset, as: UInt64.self) == RawProfile.magic {
+                    guard let profile = RawProfile(bytes: bytes, offset: offset, base: base) else {
+                        // The runtime is still writing it.
+                        break
+                    }
+                    profiles.append(profile)
+                    offset = (profile.end - base + page - 1) / page * page
+                    next = base + offset
+                } else {
+                    offset += page
+                    if offset > bytes.count { break }
+                    next = base + offset
+                }
+            }
+        }
+        return profiles
+    }
+}
+
 /// The code coverage counters of processes that the tests launch, such as an app under UI test, or a host
 /// app that loads a plugin built with code coverage.
 ///
@@ -106,10 +216,6 @@ final class ProcessProfiles {
     private var unmatched = Set<[UInt8]>()
     private var candidates: [URL]?
 
-    init(folder: URL) {
-        self.folder = folder
-    }
-
     /// The folders CucumberSwift searches for the processes' binaries by default: those that hold the test bundle
     /// and the binaries loaded in the test process, and those that Xcode names in `__XCODE_BUILT_PRODUCTS_DIR_PATHS`.
     static func buildFolders(binaries: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> [URL] {
@@ -133,6 +239,10 @@ final class ProcessProfiles {
             add(URL(fileURLWithPath: "/" + components[1..<bundle].joined(separator: "/"), isDirectory: true))
         }
         return folders
+    }
+
+    init(folder: URL) {
+        self.folder = folder
     }
 
     /// The value of `LLVM_PROFILE_FILE` for a process named `name`: a file in ``folder`` named after the process
@@ -244,115 +354,5 @@ final class ProcessProfiles {
 
     private func note(_ problem: String) {
         if !problems.contains(problem) { problems.append(problem) }
-    }
-}
-
-/// A raw profile that a process's profile runtime wrote, in continuous mode, as part of a file.
-private struct RawProfile {
-    static let magic: UInt64 = 0xFF6C_7072_6F66_7281
-    static let headerSize = 16 * 8
-    static let recordSize = 64
-
-    let version: UInt64
-    let data: [UInt8]
-    let names: [UInt8]
-    /// Where the counters and the bitmap are in the file, and their sizes.
-    let countersOffset: Int
-    let countersSize: Int
-    let bitmapOffset: Int
-    let bitmapSize: Int
-    let countersDelta: UInt64
-    let bitmapDelta: UInt64
-    let namesAddress: UInt64
-    /// Where the raw profile ends in the file, after its names and their padding.
-    let end: Int
-
-    /// The raw profile at `offset` in `bytes`, which start at `base` in the file. Nil when it isn't one, or the file
-    /// doesn't hold all of it yet.
-    init?(bytes: UnsafeRawBufferPointer, offset: Int, base: Int) {
-        guard offset + Self.headerSize <= bytes.count else { return nil }
-        func word(_ index: Int) -> UInt64 { bytes.loadUnaligned(fromByteOffset: offset + index * 8, as: UInt64.self) }
-        guard word(0) == Self.magic else { return nil }
-        let sizes = (0..<16).map { Int(truncatingIfNeeded: word($0)) }
-        // The header's words: version, binary IDs' size, data records, padding, counters, padding, bitmap bytes,
-        // padding, names' size, then the counters', the bitmap's and the names' places.
-        guard sizes[2] >= 0, sizes[3] >= 0, sizes[4] >= 0, sizes[5] >= 0, sizes[6] >= 0, sizes[7] >= 0, sizes[8] >= 0, sizes[9] >= 0
-        else { return nil }
-        let data = offset + Self.headerSize + sizes[2]
-        let counters = data + sizes[3] * Self.recordSize + sizes[4]
-        let bitmap = counters + sizes[5] * 8 + sizes[6]
-        let names = bitmap + sizes[7] + sizes[8]
-        let namesEnd = names + sizes[9]
-        guard namesEnd <= bytes.count else { return nil }
-        version = word(1)
-        self.data = [UInt8](bytes[data..<(data + sizes[3] * Self.recordSize)])
-        self.names = [UInt8](bytes[names..<namesEnd])
-        countersOffset = base + counters
-        countersSize = sizes[5] * 8
-        bitmapOffset = base + bitmap
-        bitmapSize = sizes[7]
-        countersDelta = word(10)
-        bitmapDelta = word(11)
-        namesAddress = word(12)
-        end = base + namesEnd + (8 - sizes[9] % 8) % 8
-    }
-}
-
-/// A process's raw profile file, which its profile runtime adds a raw profile to for each binary built with code
-/// coverage that the process loads. Each raw profile starts at a page boundary.
-private final class ProfileFile {
-    private let descriptor: Int32
-    private let name: String
-    /// Where to look for the next raw profile.
-    private var next = 0
-    private(set) var problem: String?
-
-    init?(url: URL) {
-        descriptor = open(url.path, O_RDONLY)
-        guard descriptor >= 0 else { return nil }
-        name = url.lastPathComponent
-    }
-
-    deinit {
-        close(descriptor)
-    }
-
-    /// `count` bytes at `offset` in the file, or nil if it doesn't hold them.
-    func read(at offset: Int, count length: Int) -> [UInt8]? {
-        guard length >= 1 else { return [] }
-        var bytes = [UInt8](repeating: 0, count: length)
-        let read = bytes.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, length, off_t(offset)) }
-        return read == length ? bytes : nil
-    }
-
-    /// The raw profiles added to the file since the last call.
-    func readNewProfiles() -> [RawProfile] {
-        var info = stat()
-        guard fstat(descriptor, &info) == 0 else { return [] }
-        let size = Int(info.st_size)
-        guard size > next, let bytes = read(at: next, count: size - next) else { return [] }
-        let base = next
-        var profiles = [RawProfile]()
-        bytes.withUnsafeBytes { bytes in
-            // The smallest page size, so that a raw profile is found whatever the page size of the process.
-            let page = 4_096
-            var offset = 0
-            while offset + RawProfile.headerSize <= bytes.count {
-                if bytes.loadUnaligned(fromByteOffset: offset, as: UInt64.self) == RawProfile.magic {
-                    guard let profile = RawProfile(bytes: bytes, offset: offset, base: base) else {
-                        // The runtime is still writing it.
-                        break
-                    }
-                    profiles.append(profile)
-                    offset = (profile.end - base + page - 1) / page * page
-                    next = base + offset
-                } else {
-                    offset += page
-                    if offset > bytes.count { break }
-                    next = base + offset
-                }
-            }
-        }
-        return profiles
     }
 }

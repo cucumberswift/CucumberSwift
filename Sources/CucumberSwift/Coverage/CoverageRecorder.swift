@@ -97,7 +97,8 @@ final class CoverageRecorder {
             return "The profile format of this test process is version \(version), and CucumberSwift writes version \(ProfileCounters.supportedVersion), the one of Xcode 26."
         }
         if processes != nil {
-            return "No binary in the test process, or in the processes it launched, was built with code coverage. Turn on code coverage for the test target, or for the code those processes run."
+            return "No binary in the test process, or in the processes it launched, was built with code coverage."
+                + " Turn on code coverage for the test target, or for the code those processes run."
         }
         return "No binary in the test process was built with code coverage. Turn on code coverage for the test target."
     }
@@ -129,6 +130,16 @@ final class CoverageRecorder {
                   created < date.addingTimeInterval(-earlierRunAge) else { continue }
             try? fileManager.removeItem(at: folder)
         }
+    }
+
+    /// The code `scenario`, in `rule`, ran, as the manifest records it.
+    static func coverage(of scenario: CoverageScores.Scenario, rule: ScenarioRule?) -> CoverageManifest.ScenarioCoverage {
+        CoverageManifest.ScenarioCoverage(regions: scenario.regions.sorted(),
+                                          backgroundRegions: scenario.backgroundRegions.sorted(),
+                                          steps: scenario.steps.map { .init(line: $0.line, regions: $0.regions.sorted()) },
+                                          group: scenario.group,
+                                          rule: rule?.title,
+                                          ruleLine: rule?.line)
     }
 
     /// The run's folder, `run-<id>` inside `coverageFolder`, which this creates. With `removesEarlierRuns`,
@@ -328,16 +339,6 @@ final class CoverageRecorder {
         if let scenario {
             featureScenarios[finished.feature, default: []].append((finished.rule, scenario))
         }
-    }
-
-    /// The code `scenario`, in `rule`, ran, as the manifest records it.
-    static func coverage(of scenario: CoverageScores.Scenario, rule: ScenarioRule?) -> CoverageManifest.ScenarioCoverage {
-        CoverageManifest.ScenarioCoverage(regions: scenario.regions.sorted(),
-                                          backgroundRegions: scenario.backgroundRegions.sorted(),
-                                          steps: scenario.steps.map { .init(line: $0.line, regions: $0.regions.sorted()) },
-                                          group: scenario.group,
-                                          rule: rule?.title,
-                                          ruleLine: rule?.line)
     }
 
     /// The scores of the feature at `feature`, its URI, from the scenarios of it that ran: one for its

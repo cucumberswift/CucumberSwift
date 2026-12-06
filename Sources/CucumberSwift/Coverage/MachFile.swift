@@ -69,6 +69,28 @@ struct MachFile {
 
     let slices: [Slice]
 
+    /// The executable files in `folders` and the folders inside them, which may be Mach-O binaries. Leaves out
+    /// debug symbols and SwiftPM's folders of intermediate files.
+    static func candidates(in folders: [URL]) -> [URL] {
+        var found = [URL]()
+        var seen = Set<String>()
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isExecutableKey, .isDirectoryKey]
+        for folder in folders {
+            guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { continue }
+            for case let url as URL in enumerator {
+                guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
+                if values.isDirectory == true {
+                    if ["dSYM", "build", "swiftmodule", "noindex", "xcassets"].contains(url.pathExtension) { enumerator.skipDescendants() }
+                    continue
+                }
+                guard values.isRegularFile == true, values.isExecutable == true,
+                      seen.insert(url.resolvingSymlinksInPath().path).inserted else { continue }
+                found.append(url)
+            }
+        }
+        return found
+    }
+
     init?(url: URL) {
         guard let bytes = try? Data(contentsOf: url, options: .alwaysMapped), bytes.count >= 8 else { return nil }
         let magic = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
@@ -96,27 +118,5 @@ struct MachFile {
             }
         }
         self.slices = slices
-    }
-
-    /// The executable files in `folders` and the folders inside them, which may be Mach-O binaries. Leaves out
-    /// debug symbols and SwiftPM's folders of intermediate files.
-    static func candidates(in folders: [URL]) -> [URL] {
-        var found = [URL]()
-        var seen = Set<String>()
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isExecutableKey, .isDirectoryKey]
-        for folder in folders {
-            guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { continue }
-            for case let url as URL in enumerator {
-                guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
-                if values.isDirectory == true {
-                    if ["dSYM", "build", "swiftmodule", "noindex", "xcassets"].contains(url.pathExtension) { enumerator.skipDescendants() }
-                    continue
-                }
-                guard values.isRegularFile == true, values.isExecutable == true,
-                      seen.insert(url.resolvingSymlinksInPath().path).inserted else { continue }
-                found.append(url)
-            }
-        }
-        return found
     }
 }

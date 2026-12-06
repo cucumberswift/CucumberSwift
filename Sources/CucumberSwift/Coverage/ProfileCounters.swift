@@ -172,40 +172,6 @@ struct ProfileCounters {
     /// built with another version is left out, and listed in ``unsupportedVersions``.
     static let supportedVersion: UInt64 = 10
 
-    private(set) var binaries: [Binary]
-    /// The raw profile versions of the binaries that were built with code coverage but that
-    /// CucumberSwift doesn't write.
-    private(set) var unsupportedVersions = [UInt64]()
-    /// The raw profiles of the processes that the tests launched, which ``readProcesses()`` reads.
-    private(set) var processes: ProcessProfiles?
-
-    init(binaries: [Binary], unsupportedVersions: [UInt64] = []) {
-        self.binaries = binaries
-        self.unsupportedVersions = unsupportedVersions
-    }
-
-    /// Reads the raw profiles of the processes that the tests launched, from now on.
-    mutating func readProcesses(_ processes: ProcessProfiles) {
-        self.processes = processes
-    }
-
-    /// Adds the binaries that the processes the tests launched have loaded since the last call, and returns their
-    /// indices in ``binaries``. A binary that several processes load, or one process loads again after a relaunch, is
-    /// one binary, whose counters are the sum of its counters in each.
-    mutating func readNewProcessBinaries() -> Range<Int> {
-        let first = binaries.count
-        guard let processes else { return first..<first }
-        for binary in processes.readNewBinaries() {
-            var added = Binary(path: binary.path, uuid: binary.uuid, source: .process(binary))
-            #if canImport(Compression)
-            added.map = binary.map
-            #endif
-            added.mapProblem = binary.mapProblem
-            binaries.append(added)
-        }
-        return first..<binaries.count
-    }
-
     /// Whether a binary loaded now was built with code coverage. It only looks for the counters' section,
     /// so it is cheap: `auto` coverage asks it before deciding to measure.
     static var isInstrumented: Bool {
@@ -222,6 +188,13 @@ struct ProfileCounters {
         return false
         #endif
     }
+
+    private(set) var binaries: [Binary]
+    /// The raw profile versions of the binaries that were built with code coverage but that
+    /// CucumberSwift doesn't write.
+    private(set) var unsupportedVersions = [UInt64]()
+    /// The raw profiles of the processes that the tests launched, which ``readProcesses()`` reads.
+    private(set) var processes: ProcessProfiles?
 
     /// The binaries loaded now that were built with code coverage. Empty when none was, or on a platform
     /// without Mach-O.
@@ -289,6 +262,33 @@ struct ProfileCounters {
         return result
     }
 
+    init(binaries: [Binary], unsupportedVersions: [UInt64] = []) {
+        self.binaries = binaries
+        self.unsupportedVersions = unsupportedVersions
+    }
+
+    /// Reads the raw profiles of the processes that the tests launched, from now on.
+    mutating func readProcesses(_ processes: ProcessProfiles) {
+        self.processes = processes
+    }
+
+    /// Adds the binaries that the processes the tests launched have loaded since the last call, and returns their
+    /// indices in ``binaries``. A binary that several processes load, or one process loads again after a relaunch, is
+    /// one binary, whose counters are the sum of its counters in each.
+    mutating func readNewProcessBinaries() -> Range<Int> {
+        let first = binaries.count
+        guard let processes else { return first..<first }
+        for binary in processes.readNewBinaries() {
+            var added = Binary(path: binary.path, uuid: binary.uuid, source: .process(binary))
+            #if canImport(Compression)
+            added.map = binary.map
+            #endif
+            added.mapProblem = binary.mapProblem
+            binaries.append(added)
+        }
+        return first..<binaries.count
+    }
+
     /// Whether CucumberSwift writes a binary's raw profile `version`, as `__llvm_profile_raw_version` holds
     /// it: the low bytes hold the version, and the high bits flags for the kind of profile. Remembers a
     /// version that it doesn't write.
@@ -345,34 +345,6 @@ struct ProfileCounters {
 }
 
 extension ProfileCounters.Binary {
-    /// The raw profile of `counters`, laid out as the profile runtime lays out its own: a header of 16
-    /// 64-bit words, the data records, the counters, the bitmap bytes, and the names, each padded to 8 bytes.
-    /// `llvm-profdata` reads it as it reads the runtime's.
-    func rawProfile(counters: [UInt8]) -> Data {
-        switch source {
-            case .loaded(let loaded):
-                let address = { (buffer: UnsafeRawBufferPointer) in UInt64(UInt(bitPattern: buffer.baseAddress)) }
-                // The counters and the bitmap are located relative to the data, and the names by their address.
-                return Self.rawProfile(version: loaded.version,
-                                       data: [UInt8](loaded.data),
-                                       counters: counters,
-                                       bitmap: [UInt8](loaded.bitmap),
-                                       names: [UInt8](loaded.names),
-                                       countersDelta: address(UnsafeRawBufferPointer(loaded.counters)) &- address(loaded.data),
-                                       bitmapDelta: loaded.bitmap.baseAddress == nil ? 0 : address(loaded.bitmap) &- address(loaded.data),
-                                       namesAddress: address(loaded.names))
-            case .process(let process):
-                return Self.rawProfile(version: process.version,
-                                       data: process.data,
-                                       counters: counters,
-                                       bitmap: process.bitmap(),
-                                       names: process.names,
-                                       countersDelta: process.countersDelta,
-                                       bitmapDelta: process.bitmapDelta,
-                                       namesAddress: process.namesAddress)
-        }
-    }
-
     // swiftlint:disable:next function_parameter_count
     static func rawProfile(version: UInt64,
                            data: [UInt8],
@@ -414,5 +386,33 @@ extension ProfileCounters.Binary {
         profile.append(contentsOf: names)
         profile.append(contentsOf: [UInt8](repeating: 0, count: padding(names.count)))
         return profile
+    }
+
+    /// The raw profile of `counters`, laid out as the profile runtime lays out its own: a header of 16
+    /// 64-bit words, the data records, the counters, the bitmap bytes, and the names, each padded to 8 bytes.
+    /// `llvm-profdata` reads it as it reads the runtime's.
+    func rawProfile(counters: [UInt8]) -> Data {
+        switch source {
+            case .loaded(let loaded):
+                let address = { (buffer: UnsafeRawBufferPointer) in UInt64(UInt(bitPattern: buffer.baseAddress)) }
+                // The counters and the bitmap are located relative to the data, and the names by their address.
+                return Self.rawProfile(version: loaded.version,
+                                       data: [UInt8](loaded.data),
+                                       counters: counters,
+                                       bitmap: [UInt8](loaded.bitmap),
+                                       names: [UInt8](loaded.names),
+                                       countersDelta: address(UnsafeRawBufferPointer(loaded.counters)) &- address(loaded.data),
+                                       bitmapDelta: loaded.bitmap.baseAddress == nil ? 0 : address(loaded.bitmap) &- address(loaded.data),
+                                       namesAddress: address(loaded.names))
+            case .process(let process):
+                return Self.rawProfile(version: process.version,
+                                       data: process.data,
+                                       counters: counters,
+                                       bitmap: process.bitmap(),
+                                       names: process.names,
+                                       countersDelta: process.countersDelta,
+                                       bitmapDelta: process.bitmapDelta,
+                                       namesAddress: process.namesAddress)
+        }
     }
 }

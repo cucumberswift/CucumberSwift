@@ -10,6 +10,11 @@ import CucumberSwiftTesting
 import Foundation
 import Testing
 
+@MainActor
+enum World {
+    static var reply = ""
+}
+
 /// The host, which the first scenario launches, and every scenario sends lines to. It loads the plugin from the
 /// folder that holds the test bundle, where `swift test` builds it.
 @MainActor
@@ -21,8 +26,7 @@ final class GreeterHost {
     private var buffer = Data()
 
     init(environment: [String: String]) throws {
-        class Marker {}
-        let products = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent()
+        let products = Bundle(for: GreeterHost.self).bundleURL.deletingLastPathComponent()
         process.executableURL = products.appendingPathComponent("GreeterHost")
         process.arguments = [products.appendingPathComponent("libGreeterPlugin.dylib").path]
         // CucumberSwift's LLVM_PROFILE_FILE replaces the one that `swift test` sets for the test process.
@@ -41,15 +45,10 @@ final class GreeterHost {
             buffer.append(read)
         }
         guard let end = buffer.firstIndex(of: 10) else { return "" }
-        let reply = String(decoding: buffer[..<end], as: UTF8.self)
+        let reply = String(bytes: buffer[..<end], encoding: .utf8) ?? ""
         buffer.removeSubrange(...end)
         return reply
     }
-}
-
-@MainActor
-enum World {
-    static var reply = ""
 }
 
 extension Cucumber: @retroactive StepImplementation {
