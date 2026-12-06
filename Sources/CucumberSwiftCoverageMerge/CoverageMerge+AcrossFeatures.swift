@@ -75,13 +75,7 @@ extension CoverageMerge {
                 .flatMap(\.members)
             let covered = others.reduce(into: Set<Int>()) { $0.formUnion($1.scenario.countedRegions) }
             guard !own.isEmpty, own.isSubset(of: covered) else { continue }
-            // The first scenario of another feature that runs the most of this group's code.
-            var partner = others[0]
-            var most = -1
-            for other in others {
-                let shared = own.intersection(other.scenario.countedRegions).count
-                if shared > most { (partner, most) = (other, shared) }
-            }
+            let partner = Self.partner(for: own, among: others)
             excluded.insert(group.key)
             found[group.key] = AcrossFeaturesFinding(scenario: first,
                                                      partner: partner,
@@ -91,6 +85,17 @@ extension CoverageMerge {
         return AcrossFeatures(findings: findings,
                               wastedTime: findings.reduce(0) { $0 + $1.duration },
                               duration: ordered.reduce(0) { $0 + $1.scenario.duration })
+    }
+
+    /// The first of `others` that runs the most of the code in `own`.
+    private static func partner(for own: Set<Int>, among others: [MergedScenario]) -> MergedScenario {
+        var partner = others[0]
+        var most = -1
+        for other in others {
+            let shared = own.intersection(other.scenario.countedRegions).count
+            if shared > most { (partner, most) = (other, shared) }
+        }
+        return partner
     }
 
     /// Prints the warnings and the closing line of the comparison, as `report` prints a feature's issues.
