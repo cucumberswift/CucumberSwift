@@ -106,6 +106,7 @@ final class AcrossFeaturesTests: XCTestCase {
             Spec(feature: "B", line: 3, name: "add with background", regions: [0, 7], background: [7])
         )
         let lines = try output(acrossFeatures: true)
+        XCTAssertTrue(lines.contains { $0.contains("/src/B.feature:3: warning: Scenario \"add with background\"") })
         XCTAssertEqual(lines.last, "Across features: 1 redundant scenario, about 1.0 s of 2.0 s")
     }
 
