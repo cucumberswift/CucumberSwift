@@ -18,6 +18,8 @@ final class AcrossFeaturesTests: XCTestCase {
         var background = [Int]()
         var tags = [String]()
         var duration = 1.0
+        var group: String?
+        var rule: String?
     }
 
     private var folder = FileManager.default.temporaryDirectory
@@ -44,9 +46,9 @@ final class AcrossFeaturesTests: XCTestCase {
                                             coverage: .init(regions: spec.regions,
                                                             backgroundRegions: spec.background,
                                                             steps: [],
-                                                            group: "line \(spec.line)",
-                                                            rule: nil,
-                                                            ruleLine: nil))
+                                                            group: spec.group ?? "line \(spec.line)",
+                                                            rule: spec.rule,
+                                                            ruleLine: spec.rule == nil ? nil : 1))
         }
         let function = CoverageManifest.MeasuredFunction(binary: "MyTests",
                                                          name: "$sf",
@@ -96,6 +98,53 @@ final class AcrossFeaturesTests: XCTestCase {
         let lines = try output(acrossFeatures: true)
         XCTAssertFalse(lines.contains { $0.contains("other features") && $0.contains("warning") })
         XCTAssertEqual(lines.last, "Across features: 0 redundant scenarios, about 0.00 s of 2.0 s")
+    }
+
+    func testABackgroundThatTheOtherFeatureLacksDoesNotKeepAScenarioFromBeingCovered() throws {
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "add", regions: [0]),
+            Spec(feature: "B", line: 3, name: "add with background", regions: [0, 7], background: [7])
+        )
+        let lines = try output(acrossFeatures: true)
+        XCTAssertEqual(lines.last, "Across features: 1 redundant scenario, about 1.0 s of 2.0 s")
+    }
+
+    func testAScenarioOutlineWhoseExamplesAnotherFeatureCoversGetsOneWarning() throws {
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "add", regions: [0, 1]),
+            Spec(feature: "B", line: 5, name: "outline", regions: [0], group: "outline"),
+            Spec(feature: "B", line: 6, name: "outline", regions: [1], group: "outline")
+        )
+        let lines = try output(acrossFeatures: true)
+        XCTAssertEqual(lines.filter { $0.contains("other features") }.count, 1)
+        XCTAssertEqual(lines.last, "Across features: 1 redundant scenario, about 2.0 s of 3.0 s")
+    }
+
+    func testAScenarioOutlineWithAnExampleThatNoOtherFeatureCoversGetsNoWarning() throws {
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "add", regions: [0, 3]),
+            Spec(feature: "B", line: 5, name: "outline", regions: [0], group: "outline"),
+            Spec(feature: "B", line: 6, name: "outline", regions: [1], group: "outline"),
+            Spec(feature: "B", line: 9, name: "other", regions: [1, 2])
+        )
+        let lines = try output(acrossFeatures: true)
+        XCTAssertEqual(lines.last, "Across features: 0 redundant scenarios, about 0.00 s of 4.0 s")
+    }
+
+    func testTwoScenariosOfOneRuleAreComparedWithinTheRuleAndOfTwoRulesAreNot() throws {
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "first", regions: [0]),
+            Spec(feature: "B", line: 3, name: "one", regions: [0], rule: "R"),
+            Spec(feature: "B", line: 7, name: "same", regions: [0], rule: "R")
+        )
+        XCTAssertEqual(try output(acrossFeatures: true).filter { $0.contains("other features") }.count, 1)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("run-a"))
+        try writeRun(
+            Spec(feature: "A", line: 3, name: "first", regions: [0]),
+            Spec(feature: "B", line: 3, name: "one", regions: [0], rule: "R"),
+            Spec(feature: "B", line: 7, name: "same", regions: [0], rule: "S")
+        )
+        XCTAssertEqual(try output(acrossFeatures: true).filter { $0.contains("other features") }.count, 2)
     }
 
     func testAScenarioTaggedRedundantIsNeitherWarnedAboutNorComparedWith() throws {
