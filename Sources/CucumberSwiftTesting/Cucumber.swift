@@ -637,6 +637,6 @@ extension Cucumber {
         let key = DSLFeatures.featureKey(of: progress.gherkin)
         guard let unfinished = dsl.unfinished[key] else { return }
         dsl.unfinished[key] = unfinished - 1
-        if unfinished <= 1 { await finish(progress.featureRun) }
+        if unfinished <= 1, !finishesInScoreTests { await finish(progress.featureRun) }
     }
 }

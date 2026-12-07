@@ -254,6 +254,46 @@ extension CucumberTests {
         #expect(descriptions == ["F": "About F", "G": ""])
     }
 
+    @Test func eachFeatureIsAScoreTestArgumentAndFinishesInItsScoreTestsWithCoverageOn() async throws {
+        resetNames()
+        let observer = RecordingObserver()
+        Cucumber.shared.reporters = [observer]
+        Feature("F") {
+            Scenario("S") {
+                Given(_macroStep: (), stepText: "I: start()", line: 1, column: 1, file: "/B.swift")
+            }
+            Scenario("T") {
+                Given(_macroStep: (), stepText: "I: start()", line: 2, column: 1, file: "/B.swift")
+            }
+        }
+        Feature("G") {
+            Scenario("U") {
+                Given(_macroStep: (), stepText: "I: start()", line: 3, column: 1, file: "/B.swift")
+            }
+        }
+        let features = Cucumber.shared.dslScoreFeatures()
+        #expect(features.map(\.title) == ["F", "G"])
+        #expect(!Cucumber.shared.finishesInScoreTests)
+        // Without coverage, a feature finishes after its last scenario, as before.
+        Cucumber.shared.beginSuite()
+        try await runAll()
+        #expect(observer.log.filter { $0.hasPrefix("feature passed") }.count == 2)
+        await Cucumber.shared.endSuite()
+
+        // With coverage on, a feature finishes in its score tests, or else at the suite's end.
+        observer.log = []
+        Cucumber.shared.environment = ["CUCUMBER_COVERAGE": "YES"]
+        Cucumber.shared.resetObservation()
+        #expect(Cucumber.shared.finishesInScoreTests)
+        Cucumber.shared.beginSuite()
+        try await runAll()
+        #expect(!observer.log.contains { $0.hasPrefix("feature passed") })
+        await Cucumber.shared.runScoreTest(.coverage, feature: features[0])
+        #expect(observer.log.filter { $0.hasPrefix("feature passed") } == ["feature passed F"])
+        await Cucumber.shared.endSuite()
+        #expect(observer.log.filter { $0.hasPrefix("feature passed") } == ["feature passed F", "feature passed G"])
+    }
+
     #if compiler(>=6.2)
     @Test(.reportedInFeatureFiles)
     func aStepMarkedNotToContinueAfterFailureIsCancelledAtItsFirstFailedExpectation() async throws {

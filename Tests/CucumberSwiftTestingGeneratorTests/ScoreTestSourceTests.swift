@@ -18,4 +18,19 @@ final class ScoreTestSourceTests: XCTestCase {
         XCTAssertLessThan(scenario.lowerBound, scores.lowerBound)
         XCTAssertEqual(SwiftTestingSource.scoreTestNames.map { source.components(separatedBy: "@Test(\"\($0)\"").count - 1 }, [1, 1, 1])
     }
+
+    // The plugin can't see the features written in the Swift DSL, so their score tests take the features as arguments,
+    // in a suite after the "Swift DSL features" test.
+    func testFeaturesWrittenInTheSwiftDSLHaveScoreTestsForEachFeature() throws {
+        let source = SwiftTestingSource.generate([], dslFeatures: true)
+        let features = try XCTUnwrap(source.range(of: "@Test(\"Swift DSL features\""))
+        let scores = try XCTUnwrap(source.range(of: "@Suite(\"Swift DSL coverage scores\", .serialized)"))
+        XCTAssertLessThan(features.lowerBound, scores.lowerBound)
+        for name in SwiftTestingSource.scoreTestNames {
+            XCTAssertTrue(source.contains("@Test(\"\(name)\", .enabled("), source)
+            XCTAssertTrue(source.contains("func \(name.lowercased())(_ feature: CucumberSwiftTesting.DSLFeatureScore) async {"), source)
+        }
+        XCTAssertEqual(source.components(separatedBy: "arguments: await CucumberSwiftTesting.Cucumber.shared.dslScoreFeatures()").count - 1, 3)
+        XCTAssertFalse(SwiftTestingSource.generate([], dslFeatures: false).contains("Swift DSL coverage scores"))
+    }
 }

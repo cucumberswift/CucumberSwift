@@ -24,6 +24,16 @@ public struct CoverageScoreTest: Sendable {
     let kind: CoverageIssue.Kind
 }
 
+/// A feature written in the Swift DSL, which a test of its `Swift DSL coverage scores` suite is run for. Public only
+/// so that the generated code can use it. Its description is the feature's title, which names the test in Xcode.
+public struct DSLFeatureScore: Sendable, CustomTestStringConvertible {
+    let file: String
+    let title: String
+    let line: Int
+
+    public var testDescription: String { title }
+}
+
 /// The issues that features' score tests record, from when each feature finishes until its tests take them.
 struct CoverageScoreTestState {
     /// The features whose score tests have started and not all run, by their feature file's URL.
@@ -102,6 +112,12 @@ extension Cucumber {
     /// a feature with no score tests.
     func reportUntakenScoreIssues(asIssue: Bool, output: (String) -> Void = { print($0) }) {
         scoreTests.drain().forEach { $0.record(asIssue: asIssue, output: output) }
+    }
+
+    /// Runs a score test of a feature written in the Swift DSL, as ``runScoreTest(_:file:title:line:)`` does for a
+    /// feature file.
+    public func runScoreTest(_ test: CoverageScoreTest, feature: DSLFeatureScore) async {
+        await runScoreTest(test, file: feature.file, title: feature.title, line: feature.line)
     }
 
     /// Where the coverage reporter sends a feature's issue: held for the feature's score tests while they run,

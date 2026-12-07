@@ -4,7 +4,9 @@ A library, `Grades`, tested by `GradesXCTests` with CucumberSwift and XCTest, an
 Swift Testing. Both run the same `Grading` feature, which has 3 scenarios: 2 that run the same code, so one is
 redundant, and 1 that takes another path. `mise run test-fixtures` runs it with `--enable-code-coverage`
 (`swift-test-arguments`), and `expected-output` lists the lines that show each runner scored the feature in its
-`Coverage` and `Redundancy` tests and printed its warnings.
+`Coverage` and `Redundancy` tests and printed its warnings. `GradesSwiftTests` also has `GradingInSwift`, a feature
+written in the Swift DSL with 2 scenarios that run the same code, which Swift Testing scores in the `Coverage` and
+`Redundancy` tests of its `Swift DSL coverage scores` suite.
 
 Our nightly CI run also runs this package with `xcodebuild test -enableCodeCoverage YES` on an iOS, a tvOS and a
 watchOS Simulator and on Mac Catalyst, to show that both runners score a feature there (#526).
