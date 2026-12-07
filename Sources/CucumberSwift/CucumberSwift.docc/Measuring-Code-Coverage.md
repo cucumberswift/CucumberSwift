@@ -37,12 +37,14 @@ A warning doesn't fail a test. To fail the features with low coverage, set an er
 
 ### Find the issues in your tests
 
-The XCTest runner records a feature's issues in tests of its own, which run after the feature's scenarios. Their suite is named after the feature, such as `Checkout › Coverage scores`, and has 2 tests:
+Each runner records a feature's issues in tests of its own, which run after the feature's scenarios. Their suite is named `Coverage scores`, and has two tests:
 
 - `Coverage`, for the coverage warning or error.
 - `Redundancy`, for the redundancy warning or error, and the warnings on the scenarios that add no coverage of their own.
 
-With the XCTest runner, an error fails its test, and the scenarios pass or fail on their own steps. The XCTest runner also prints each warning, because `swift test` and `xcodebuild test` print the errors that a test records but not its warnings. With parallel testing, a feature can end after its worker's last test, where an error couldn't fail a test, so the runner scores nothing while it runs. <doc:#Merge-parallel-and-sharded-runs> scores the workers' runs together after the tests. The Swift Testing runner prints each issue with its feature file and line instead, because Xcode stops the test process when a suite records an issue. Its errors don't fail a test, unless you set `Cucumber.coverageRecordsIssuesInSuites`, as <doc:#Fail-a-test-on-low-coverage> shows.
+The XCTest runner names the suite after the feature, such as `Checkout › Coverage scores`. The Swift Testing runner puts the `Coverage scores` suite inside the feature's suite. An error fails its test, and the scenarios pass or fail on their own steps. Each runner also prints each warning with its feature file and line. Swift Testing before Swift 6.3 can't record a warning, so the Swift Testing runner only prints it there.
+
+With coverage off, the Swift Testing runner shows the `Coverage scores` tests as skipped, and the XCTest runner has no `Coverage scores` suite. With parallel testing, the XCTest runner scores nothing while it runs, because a feature can end after its worker's last test, where an error couldn't fail a test. <doc:#Merge-parallel-and-sharded-runs> scores the workers' runs together after the tests. The Swift Testing runner runs scenarios one at a time while coverage is on, as <doc:#Limits> describes.
 
 ### Set it in code
 
@@ -114,7 +116,7 @@ public func setupSteps() {
 
 ### Fail a test on low coverage
 
-Coverage only warns by default. Setting the coverage error level makes the XCTest runner fail a feature's `Coverage` test when the feature's coverage is at or below the level. With 50, a feature fails when its scenarios miss most of the code they enter, as CucumberSwift 6.8.0 did by default:
+Coverage only warns by default. Setting the coverage error level makes each runner fail a feature's `Coverage` test when the feature's coverage is at or below the level. With 50, a feature fails when its scenarios miss most of the code they enter, as CucumberSwift 6.8.0 did by default:
 
 ```swift
 public func setupSteps() {
@@ -123,9 +125,7 @@ public func setupSteps() {
 }
 ```
 
-> Note: Swift Testing and Xcode
->
-> The Swift Testing runner prints the error and fails no test. To make an error fail the feature's suite, set `Cucumber.coverageRecordsIssuesInSuites` to `true` in `setupSteps()`, or the environment variable `CUCUMBER_COVERAGE_RECORDS_ISSUES_IN_SUITES` to `YES`. Xcode stops the test process when a suite records an issue, so use this setting with `swift test`, and leave it off in an Xcode project with Code Coverage on.
+> Note: The Swift Testing runner prints the errors of a feature whose `Coverage scores` tests don't run, such as a feature written in the Swift DSL, and they fail no test. To record them in the test or suite that is running, set `Cucumber.coverageRecordsIssuesInSuites` to `true` in `setupSteps()`, or the environment variable `CUCUMBER_COVERAGE_RECORDS_ISSUES_IN_SUITES` to `YES`. Xcode stops the test process when a suite records an issue, so use this setting with `swift test`.
 
 ## Choose the code to measure
 
