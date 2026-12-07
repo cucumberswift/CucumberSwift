@@ -14,7 +14,9 @@ final class SwiftTestingSourceTests: XCTestCase {
     // or else the compilation condition of that name. A failed expectation is reported in the feature
     // file. Each test takes two lines, and the scenarios' contents come after all the
     // tests, so that editing a feature file moves no test: Xcode lists the tests from a copy of this
-    // file that it doesn't always update, and matches results to them by line. These comments are here
+    // file that it doesn't always update, and matches results to them by line. Each feature ends with
+    // its Coverage scores suite, whose tests run after its scenarios and record the feature's coverage
+    // issues, as the XCTest runner's Coverage scores tests do. These comments are here
     // rather than on the suite, where Swift Testing would show them with each failure.
 
     import CucumberSwiftTesting
@@ -32,6 +34,19 @@ final class SwiftTestingSourceTests: XCTestCase {
             @Test("Eat an apple", .serialized, .gherkinTags(of: cucumberScenario1), .enabled { await CucumberSwiftTesting.Cucumber.shared.shouldRun(cucumberScenario1) },
                   arguments: await CucumberSwiftTesting.Cucumber.shared.casesToRun(cucumberScenario1))
             func EatAnApple(_ testCase: CucumberSwiftTesting.ScenarioCase) async throws { try await CucumberSwiftTesting.Cucumber.shared.run(testCase) }
+
+            @MainActor
+            @Suite("Coverage scores")
+            struct CoverageScores {
+                @Test("Coverage", .enabled("Coverage is off") { await CucumberSwiftTesting.Cucumber.shared.runsScoreTest(.coverage) })
+                func coverage() async { await CucumberSwiftTesting.Cucumber.shared.runScoreTest(.coverage, file: "/Features/Test.feature", title: "Eat fruit", line: 1) }
+
+                @Test("Redundancy", .enabled("Coverage is off") { await CucumberSwiftTesting.Cucumber.shared.runsScoreTest(.redundancy) })
+                func redundancy() async { await CucumberSwiftTesting.Cucumber.shared.runScoreTest(.redundancy, file: "/Features/Test.feature", title: "Eat fruit", line: 1) }
+
+                @Test("Mutation", .enabled("Coverage or mutation testing is off") { await CucumberSwiftTesting.Cucumber.shared.runsScoreTest(.mutation) })
+                func mutation() async { await CucumberSwiftTesting.Cucumber.shared.runScoreTest(.mutation, file: "/Features/Test.feature", title: "Eat fruit", line: 1) }
+            }
         }
     }
 

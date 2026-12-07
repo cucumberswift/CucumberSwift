@@ -183,6 +183,22 @@ import Testing
             == "CucumberSwift coverage: no scenario ran measured code, so no feature has scores. \(cause)")
     }
 
+    // As the XCTest runner adds them: each score test with coverage on, and the Mutation test with mutation testing on too (#510).
+    @Test @MainActor func aFeaturesScoreTestsRunWithCoverageAndTheMutationTestWithMutationTesting() {
+        defer {
+            Cucumber.coverage = nil
+            Cucumber.mutationTesting = nil
+        }
+        let cucumber = Cucumber.shared
+        Cucumber.coverage = false
+        #expect(!cucumber.runsScoreTest(.coverage) && !cucumber.runsScoreTest(.redundancy) && !cucumber.runsScoreTest(.mutation))
+        Cucumber.coverage = true
+        Cucumber.mutationTesting = false
+        #expect(cucumber.runsScoreTest(.coverage) && cucumber.runsScoreTest(.redundancy) && !cucumber.runsScoreTest(.mutation))
+        Cucumber.mutationTesting = true
+        #expect(cucumber.runsScoreTest(.mutation))
+    }
+
     // Recording in the suite is opt-in, because Xcode stops the test process when a suite records an issue (#509).
     @Test func coverageIssuesAreRecordedInSuitesOnlyWhenSettingsSayIt() {
         defer { Cucumber.coverageRecordsIssuesInSuites = nil }
@@ -198,7 +214,7 @@ import Testing
         var lines = [String]()
         let issue = CoverageIssue(severity: .error, message: "Feature coverage 38%", file: Self.folder.appendingPathComponent("Basket.feature"), line: 1, kind: .coverage)
         withKnownIssue {
-            issue.record(inSuite: true) { lines.append($0) }
+            issue.record(asIssue: true) { lines.append($0) }
         }
         #expect(lines.isEmpty)
     }

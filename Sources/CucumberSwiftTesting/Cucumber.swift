@@ -117,6 +117,8 @@ public final class Cucumber {
     private var startedScenarios = [String: ScenarioProgress]()
     /// The features written in the Swift DSL.
     var dsl = DSLFeatures()
+    /// The coverage issues held for the features' score tests.
+    var scoreTests = CoverageScoreTestState()
 
     /// Whether the scenario's later steps are skipped once a step has recorded an issue, such as a failed
     /// `#expect`, as CucumberSwift skips them once a step has failed. Tests turn it off to see the other.
@@ -160,7 +162,7 @@ public final class Cucumber {
             CoverageReporter(isEnabled: { CucumberSettings.isCoverage() },
                              coveragePath: { CucumberSettings.coveragePath() },
                              settings: { CoverageSettings.read(environment: ProcessInfo.processInfo.environment) },
-                             record: { $0.record(inSuite: CoverageSettings.read(environment: ProcessInfo.processInfo.environment).recordsIssuesInSuites) })
+                             record: { [weak self] in self?.receive($0) })
         ]
         // swiftlint:enable trailing_closure
         observers += (self as Any as? CucumberTestObservable)?.observers ?? []
@@ -323,6 +325,7 @@ public final class Cucumber {
         resultsFolder = nil
         approvedScenarios.removeAll()
         startedScenarios.removeAll()
+        scoreTests = CoverageScoreTestState()
     }
 
     /// Starts the test suite for the observers, once. `CucumberSuiteTrait` calls it before the first test.

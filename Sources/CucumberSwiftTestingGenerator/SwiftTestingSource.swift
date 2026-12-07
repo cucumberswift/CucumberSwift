@@ -97,7 +97,9 @@ enum SwiftTestingSource {
         // or else the compilation condition of that name. A failed expectation is reported in the feature
         // file. Each test takes two lines, and the scenarios' contents come after all the
         // tests, so that editing a feature file moves no test: Xcode lists the tests from a copy of this
-        // file that it doesn't always update, and matches results to them by line. These comments are here
+        // file that it doesn't always update, and matches results to them by line. Each feature ends with
+        // its Coverage scores suite, whose tests run after its scenarios and record the feature's coverage
+        // issues, as the XCTest runner's Coverage scores tests do. These comments are here
         // rather than on the suite, where Swift Testing would show them with each failure.
 
         import CucumberSwiftTesting
@@ -139,13 +141,42 @@ enum SwiftTestingSource {
             let testName = uniqueName(FeatureFile.typeName(for: scenario.title), fallback: "Scenario", in: &testNames)
             return test(for: scenario, named: testName, in: feature, path: path, data: &data)
         }
+        let scores = scoreTests(for: feature, named: uniqueName("CoverageScores", fallback: "CoverageScores", in: &testNames), path: path)
         return """
             @MainActor
             @Suite\(displayName(feature.title, adding: featureTrait(feature, path: path)))
             struct \(name) {
         \(tests.joined(separator: "\n\n"))
+
+        \(scores)
             }
 
+        """
+    }
+
+    /// The kinds of the score tests, by their names, as the XCTest runner names them.
+    static let scoreTestNames = ["Coverage", "Redundancy", "Mutation"]
+
+    /// The feature's score tests, in a suite named "Coverage scores", as the XCTest runner's are. They come after
+    /// the scenarios, so that they run after them, and record the feature's coverage issues, each in the test of
+    /// its kind. With coverage off, Swift Testing shows them as skipped, and the `Mutation` test with mutation
+    /// testing off too.
+    private static func scoreTests(for feature: FeatureFile.Feature, named name: String, path: String) -> String {
+        let arguments = "file: \(literal(path)), title: \(literal(feature.title)), line: \(feature.line)"
+        let tests = scoreTestNames.map { testName in
+            let kind = testName.lowercased()
+            let reason = testName == "Mutation" ? "Coverage or mutation testing is off" : "Coverage is off"
+            return """
+                        @Test("\(testName)", .enabled("\(reason)") { await CucumberSwiftTesting.Cucumber.shared.runsScoreTest(.\(kind)) })
+                        func \(kind)() async { await CucumberSwiftTesting.Cucumber.shared.runScoreTest(.\(kind), \(arguments)) }
+            """
+        }
+        return """
+                @MainActor
+                @Suite("Coverage scores")
+                struct \(name) {
+        \(tests.joined(separator: "\n\n"))
+                }
         """
     }
 

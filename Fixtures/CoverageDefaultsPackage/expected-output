@@ -1,8 +1,13 @@
 # Lines `mise run test-fixtures` expects in this fixture's test output. They show that each runner measured
-# the coverage and scored the Grading feature, and that each runner printed the feature's warnings (#531).
+# the coverage and scored the Grading feature in its score tests, and that each runner printed the feature's
+# warnings (#531).
 CucumberSwift coverage: Grading: 50% of the code its scenarios ran (4 of 8 regions in 1 function), 50% of all measured code, redundancy 33%
 Test Case '-[Grading › Coverage scores Coverage]' passed
 Test Case '-[Grading › Coverage scores Redundancy]' passed
+# The Swift Testing runner's score tests, in the Grading suite's Coverage scores suite (#510).
+Test "Coverage" passed
+Test "Redundancy" passed
+Test "Mutation" skipped: "Coverage or mutation testing is off"
 # The XCTest runner prints the copy of the feature file in its test bundle, and the Swift Testing runner the source file.
 GradesXCTests.bundle/Features/Grading.feature:1: warning: Feature coverage 50%
 GradesXCTests.bundle/Features/Grading.feature:1: warning: Feature redundancy: 33% of its scenarios are redundant

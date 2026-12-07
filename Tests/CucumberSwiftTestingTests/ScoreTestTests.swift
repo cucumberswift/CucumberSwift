@@ -1,0 +1,72 @@
+//
+//  ScoreTestTests.swift
+//  CucumberSwiftTestingTests
+//
+// The tests that record a feature's coverage scores, as the XCTest runner's CoverageScoreTestsTests check its own (#510).
+//
+
+import Foundation
+import Testing
+@testable import CucumberSwiftTesting
+
+@MainActor
+@Suite struct ScoreTestTests {
+    private static func issue(_ kind: CoverageIssue.Kind, severity: CoverageIssue.Severity = .warning, file: URL, line: Int = 1) -> CoverageIssue {
+        CoverageIssue(severity: severity, message: "\(kind) issue", file: file, line: line, kind: kind)
+    }
+
+    private static func file(_ name: String) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString).feature")
+    }
+
+    @Test func aFeaturesIssuesWaitForItsScoreTestsOnlyOnceTheyRun() {
+        let file = Self.file("Waiting")
+        let key = CoverageScoreTestState.key(of: file)
+        var state = CoverageScoreTestState()
+        let heldBeforeStart = state.hold(Self.issue(.coverage, file: file))
+        state.start(key)
+        let heldAfterStart = state.hold(Self.issue(.coverage, file: file))
+        let heldForAnother = state.hold(Self.issue(.coverage, file: Self.file("Other")))
+        #expect(!heldBeforeStart && heldAfterStart && !heldForAnother)
+    }
+
+    @Test func eachScoreTestTakesItsOwnKindAndTheLastStopsTheWait() {
+        let file = Self.file("Kinds")
+        let key = CoverageScoreTestState.key(of: file)
+        var state = CoverageScoreTestState()
+        state.start(key)
+        _ = state.hold(Self.issue(.coverage, file: file))
+        _ = state.hold(Self.issue(.redundancy, file: file, line: 2))
+        _ = state.hold(Self.issue(.redundancy, file: file, line: 3))
+        let coverage = state.take(.coverage, of: key, isLast: false)
+        let coverageAgain = state.take(.coverage, of: key, isLast: false)
+        let redundancy = state.take(.redundancy, of: key, isLast: true)
+        let heldAfterLast = state.hold(Self.issue(.coverage, file: file))
+        #expect(coverage.map(\.line) == [1])
+        #expect(coverageAgain.isEmpty)
+        #expect(redundancy.map(\.line) == [2, 3])
+        #expect(!state.waiting.contains(key) && !heldAfterLast)
+    }
+
+    // A feature's error fails its score test of that kind, and a warning is printed too, as the XCTest runner does.
+    @Test func aScoreTestRecordsItsFeaturesHeldIssues() async {
+        let file = Self.file("Recorded")
+        let cucumber = Cucumber.shared
+        defer { cucumber.scoreTests = CoverageScoreTestState() }
+        cucumber.scoreTests.start(CoverageScoreTestState.key(of: file))
+        cucumber.receive(Self.issue(.coverage, severity: .error, file: file))
+        cucumber.receive(Self.issue(.redundancy, file: file))
+        await withKnownIssue {
+            await cucumber.runScoreTest(.coverage, file: file.path, title: "Recorded", line: 1)
+        }
+        #expect(cucumber.scoreTests.held[CoverageScoreTestState.key(of: file)]?.map(\.kind) == [.redundancy])
+    }
+
+    @Test func aWarningRecordedInATestIsPrintedToo() {
+        var lines = [String]()
+        let issue = Self.issue(.redundancy, file: Self.file("Printed"))
+        // A warning doesn't fail this test either.
+        issue.record(asIssue: true) { lines.append($0) }
+        #expect(lines == [issue.printedLine])
+    }
+}
