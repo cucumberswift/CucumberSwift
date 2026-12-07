@@ -4,6 +4,9 @@
 CucumberSwift coverage: Grading: 50% of the code its scenarios ran (4 of 8 regions in 1 function), 50% of all measured code, redundancy 33%
 Test Case '-[Grading › Coverage scores Coverage]' passed
 Test Case '-[Grading › Coverage scores Redundancy]' passed
+# The XCTest runner's score tests of the feature written in the Swift DSL, in a suite named after it (#510).
+Test Case '-[Grading in Swift › Coverage scores Coverage]' passed
+Test Case '-[Grading in Swift › Coverage scores Redundancy]' passed
 # The Swift Testing runner's score tests, in the Grading suite's Coverage scores suite (#510).
 Test "Coverage" passed
 Test "Redundancy" passed
@@ -19,6 +22,9 @@ GradesXCTests.bundle/Features/Grading.feature:1: warning: Feature coverage 50%
 GradesXCTests.bundle/Features/Grading.feature:1: warning: Feature redundancy: 33% of its scenarios are redundant
 GradesXCTests.bundle/Features/Grading.feature:7: warning: Scenario adds no coverage of its own
 GradesXCTests.bundle/Features/Grading.feature:5: warning: Redundant step. 100% of the code in this step is repeated by the step at line 9
+Tests/GradesXCTests/GradingInSwift.swift:27: warning: Feature coverage 38%
+Tests/GradesXCTests/GradingInSwift.swift:27: warning: Feature redundancy: 50% of its scenarios are redundant
+Tests/GradesXCTests/GradingInSwift.swift:32: warning: Scenario adds no coverage of its own
 Tests/GradesSwiftTests/Features/Grading.feature:1: warning: Feature coverage 50%
 Tests/GradesSwiftTests/Features/Grading.feature:1: warning: Feature redundancy: 33% of its scenarios are redundant
 Tests/GradesSwiftTests/Features/Grading.feature:7: warning: Scenario adds no coverage of its own
