@@ -356,7 +356,7 @@ public final class Cucumber {
             await finish(run)
         }
         // The issues of score tests that this run left out are printed, so that no error goes unseen.
-        scoreTests.drain().forEach { $0.record(asIssue: false) }
+        reportUntakenScoreIssues(asIssue: scoreSettings.recordsIssuesInSuites)
         reportDSLFeaturesNotRun()
         reporters.forEach { $0.testSuiteFinished(at: Date()) }
         testBundle?.copyReport(into: resultsFolder)

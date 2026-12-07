@@ -77,6 +77,27 @@ import Testing
         #expect(state.drain().isEmpty && state.waiting.isEmpty)
     }
 
+    // The issues that no score test took are printed, or recorded with `coverageRecordsIssuesInSuites`.
+    @Test func theIssuesNoScoreTestTookArePrintedOrRecordedWithTheSuiteSetting() async {
+        let file = Self.file("Untaken")
+        let cucumber = Cucumber.shared
+        defer { cucumber.scoreTests = CoverageScoreTestState() }
+        let issue = Self.issue(.coverage, severity: .error, file: file)
+        cucumber.scoreTests.start(CoverageScoreTestState.key(of: file))
+        _ = cucumber.scoreTests.hold(issue)
+        var printed = [String]()
+        cucumber.reportUntakenScoreIssues(asIssue: false) { printed.append($0) }
+        #expect(printed == [issue.printedLine])
+
+        cucumber.scoreTests.start(CoverageScoreTestState.key(of: file))
+        _ = cucumber.scoreTests.hold(issue)
+        printed = []
+        await withKnownIssue {
+            cucumber.reportUntakenScoreIssues(asIssue: true) { printed.append($0) }
+        }
+        #expect(printed.isEmpty)
+    }
+
     // A feature's error fails its score test of that kind, and a warning is printed too, as the XCTest runner does.
     @Test func aScoreTestRecordsItsFeaturesHeldIssues() async {
         let file = Self.file("Recorded")

@@ -97,6 +97,13 @@ extension Cucumber {
         issues.forEach { $0.record(asIssue: true) }
     }
 
+    /// Reports the issues that no score test took, as when a run selects only some of a feature's score tests:
+    /// printed, or recorded where ``Cucumber/coverageRecordsIssuesInSuites`` is on, as `receive(_:)` does for
+    /// a feature with no score tests.
+    func reportUntakenScoreIssues(asIssue: Bool, output: (String) -> Void = { print($0) }) {
+        scoreTests.drain().forEach { $0.record(asIssue: asIssue, output: output) }
+    }
+
     /// Where the coverage reporter sends a feature's issue: held for the feature's score tests while they run,
     /// or else printed, or recorded in the feature's suite with ``Cucumber/coverageRecordsIssuesInSuites``.
     func receive(_ issue: CoverageIssue) {
