@@ -49,14 +49,14 @@ struct CoverageScoreTestState {
         return true
     }
 
-    /// Takes the feature's issues of `kind`, and keeps the other kinds for their tests. After the last of the
-    /// feature's score tests, later issues of the feature are no longer held.
+    /// Takes the feature's issues of `kind`, and keeps the other kinds until their own tests take them, in any
+    /// order, or for good when those tests don't run. After the last of the feature's score tests, later issues
+    /// of the feature are no longer held.
     mutating func take(_ kind: CoverageIssue.Kind, of key: String, isLast: Bool) -> [CoverageIssue] {
         let all = held[key] ?? []
         held[key] = all.filter { $0.kind != kind }
         if isLast {
             waiting.remove(key)
-            held[key] = nil
         }
         return all.filter { $0.kind == kind }
     }

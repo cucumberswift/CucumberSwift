@@ -173,7 +173,7 @@ enum SwiftTestingSource {
         }
         return """
                 @MainActor
-                @Suite("Coverage scores")
+                @Suite("Coverage scores", .serialized)
                 struct \(name) {
         \(tests.joined(separator: "\n\n"))
                 }

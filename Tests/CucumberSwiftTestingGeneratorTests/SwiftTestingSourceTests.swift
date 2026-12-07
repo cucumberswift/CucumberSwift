@@ -36,7 +36,7 @@ final class SwiftTestingSourceTests: XCTestCase {
             func EatAnApple(_ testCase: CucumberSwiftTesting.ScenarioCase) async throws { try await CucumberSwiftTesting.Cucumber.shared.run(testCase) }
 
             @MainActor
-            @Suite("Coverage scores")
+            @Suite("Coverage scores", .serialized)
             struct CoverageScores {
                 @Test("Coverage", .enabled("Coverage is off") { await CucumberSwiftTesting.Cucumber.shared.runsScoreTest(.coverage) })
                 func coverage() async { await CucumberSwiftTesting.Cucumber.shared.runScoreTest(.coverage, file: "/Features/Test.feature", title: "Eat fruit", line: 1) }

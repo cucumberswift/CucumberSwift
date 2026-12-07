@@ -48,6 +48,20 @@ import Testing
         #expect(!state.waiting.contains(key) && !heldAfterLast)
     }
 
+    // A filtered run, or tests in another order, must not drop the issues of a test that runs later.
+    @Test func aScoreTestKeepsTheIssuesOfTestsThatHaveNotRun() {
+        let file = Self.file("Order")
+        let key = CoverageScoreTestState.key(of: file)
+        var state = CoverageScoreTestState()
+        state.start(key)
+        _ = state.hold(Self.issue(.coverage, severity: .error, file: file))
+        _ = state.hold(Self.issue(.redundancy, file: file, line: 2))
+        let redundancy = state.take(.redundancy, of: key, isLast: true)
+        let coverage = state.take(.coverage, of: key, isLast: false)
+        #expect(redundancy.map(\.line) == [2])
+        #expect(coverage.map(\.line) == [1])
+    }
+
     // A feature's error fails its score test of that kind, and a warning is printed too, as the XCTest runner does.
     @Test func aScoreTestRecordsItsFeaturesHeldIssues() async {
         let file = Self.file("Recorded")

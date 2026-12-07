@@ -14,7 +14,7 @@ final class ScoreTestSourceTests: XCTestCase {
         """
         let source = SwiftTestingSource.generate([.init(path: "/Features/Test.feature", file: FeatureFile(parsing: text, uri: "/Features/Test.feature"))])
         let scenario = try XCTUnwrap(source.range(of: "func CoverageScores("))
-        let scores = try XCTUnwrap(source.range(of: "@Suite(\"Coverage scores\")\n        struct CoverageScores_2 {"))
+        let scores = try XCTUnwrap(source.range(of: "@Suite(\"Coverage scores\", .serialized)\n        struct CoverageScores_2 {"))
         XCTAssertLessThan(scenario.lowerBound, scores.lowerBound)
         XCTAssertEqual(SwiftTestingSource.scoreTestNames.map { source.components(separatedBy: "@Test(\"\($0)\"").count - 1 }, [1, 1, 1])
     }
