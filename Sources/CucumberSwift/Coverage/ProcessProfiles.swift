@@ -62,24 +62,28 @@ private struct RawProfile {
 /// A process's raw profile file, which its profile runtime adds a raw profile to for each binary built with code
 /// coverage that the process loads. Each raw profile starts at a page boundary.
 private final class ProfileFile {
-    private let descriptor: Int32
-    private let name: String
+    let url: URL
+    /// Set when the file can't be opened or read, which `ProcessProfiles` reports.
+    private(set) var unreadable = false
     /// Where to look for the next raw profile.
     private var next = 0
 
+    /// The file isn't kept open between reads, so that a run that launches many processes doesn't use a
+    /// descriptor for each of them.
     init?(url: URL) {
-        descriptor = open(url.path, O_RDONLY)
-        guard descriptor >= 0 else { return nil }
-        name = url.lastPathComponent
-    }
-
-    deinit {
-        close(descriptor)
+        guard FileManager.default.isReadableFile(atPath: url.path) else { return nil }
+        self.url = url
     }
 
     /// `count` bytes at `offset` in the file, or nil if it doesn't hold them.
     func read(at offset: Int, count length: Int) -> [UInt8]? {
         guard length >= 1 else { return [] }
+        let descriptor = open(url.path, O_RDONLY)
+        guard descriptor >= 0 else {
+            unreadable = true
+            return nil
+        }
+        defer { close(descriptor) }
         var bytes = [UInt8](repeating: 0, count: length)
         let read = bytes.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, length, off_t(offset)) }
         return read == length ? bytes : nil
@@ -88,7 +92,10 @@ private final class ProfileFile {
     /// The raw profiles added to the file since the last call.
     func readNewProfiles() -> [RawProfile] {
         var info = stat()
-        guard fstat(descriptor, &info) == 0 else { return [] }
+        guard stat(url.path, &info) == 0 else {
+            unreadable = true
+            return []
+        }
         let size = Int(info.st_size)
         guard size > next, let bytes = read(at: next, count: size - next) else { return [] }
         let base = next
@@ -196,12 +203,21 @@ final class ProcessProfiles {
         }
     }
 
+    /// A raw profile that matched no binary yet.
+    private struct Unmatched {
+        let file: ProfileFile
+        let profile: RawProfile
+    }
+
     /// A raw profile of the binary in one process's file.
     fileprivate struct Launch {
         let file: ProfileFile
         let countersOffset: Int
         let bitmapOffset: Int
     }
+
+    /// The start of the problem that a raw profile matches no binary, which is removed once every one matches.
+    private static let missingBinary = "a process that the tests launched has a binary built with code coverage that isn't in"
 
     /// The folder the processes write their raw profiles in.
     let folder: URL
@@ -212,7 +228,9 @@ final class ProcessProfiles {
     private var files = [String: ProfileFile]()
     /// The binaries read so far, and the raw profiles that matched no binary, by their names section.
     private var binaries = [[UInt8]: Binary]()
-    private var unmatched = Set<[UInt8]>()
+    private var unmatched = [Unmatched]()
+    private var unmatchedNames = Set<[UInt8]>()
+    private var retryUnmatched = false
     private var candidates: [URL]?
 
     /// The folders CucumberSwift searches for the processes' binaries by default: those that hold the test bundle
@@ -229,7 +247,10 @@ final class ProcessProfiles {
         // The main bundle, such as a UI test runner, only when it is a bundle: `swift test` runs the tests with the
         // `xctest` tool, which is inside Xcode.
         let main = Bundle.main.bundlePath
-        let bundles = binaries + (main.hasSuffix(".app") || main.hasSuffix(".xctest") ? [main] : [])
+        // The test bundles that are loaded count too, so that a test bundle built without code coverage still has its
+        // folder searched, where a plugin that the tests launch with is built.
+        let testBundles = Bundle.allBundles.map(\.bundlePath).filter { $0.hasSuffix(".xctest") }
+        let bundles = binaries + testBundles + (main.hasSuffix(".app") || main.hasSuffix(".xctest") ? [main] : [])
         for path in bundles {
             // The folder that holds the test bundle or the app, such as `.build/debug` for a SwiftPM test bundle, or
             // `Build/Products/Debug` for a UI test runner that Xcode builds.
@@ -259,16 +280,25 @@ final class ProcessProfiles {
         for folder in folders where !searchFolders.contains(folder) {
             searchFolders.append(folder)
             candidates = nil
+            retryUnmatched = true
         }
     }
 
     /// Reads the raw profiles the processes added to their files since the last call, and returns the binaries
     /// that none of the earlier ones was from. A raw profile of a binary read before adds to that binary's counts.
+    /// A raw profile that matched no binary is tried again when ``search(_:)`` adds a folder.
     func readNewBinaries() -> [Binary] {
         lock.lock()
         defer { lock.unlock() }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         var added = [Binary]()
+        var incoming = [Unmatched]()
+        if retryUnmatched {
+            retryUnmatched = false
+            incoming = unmatched
+            unmatched = []
+            unmatchedNames = []
+        }
         for name in names.sorted() where name.hasSuffix(".profraw") {
             let file: ProfileFile
             if let known = files[name] {
@@ -279,21 +309,25 @@ final class ProcessProfiles {
             } else {
                 continue
             }
-            for profile in file.readNewProfiles() {
-                if let binary = binaries[profile.names] {
-                    if binary.countersSize == profile.countersSize {
-                        binary.launches.append(Launch(file: file, countersOffset: profile.countersOffset, bitmapOffset: profile.bitmapOffset))
-                    }
-                } else if !unmatched.contains(profile.names) {
-                    if let binary = binary(of: profile) {
-                        binary.launches.append(Launch(file: file, countersOffset: profile.countersOffset, bitmapOffset: profile.bitmapOffset))
-                        binaries[profile.names] = binary
-                        added.append(binary)
-                    } else {
-                        unmatched.insert(profile.names)
-                    }
-                }
+            incoming += file.readNewProfiles().map { Unmatched(file: file, profile: $0) }
+        }
+        for item in incoming {
+            let profile = item.profile
+            let launch = Launch(file: item.file, countersOffset: profile.countersOffset, bitmapOffset: profile.bitmapOffset)
+            if let binary = binaries[profile.names] {
+                if binary.countersSize == profile.countersSize { binary.launches.append(launch) }
+            } else if !unmatchedNames.contains(profile.names), let binary = binary(of: profile) {
+                binary.launches.append(launch)
+                binaries[profile.names] = binary
+                added.append(binary)
+            } else {
+                unmatchedNames.insert(profile.names)
+                unmatched.append(item)
             }
+        }
+        if unmatched.isEmpty { problems.removeAll { $0.hasPrefix(Self.missingBinary) } }
+        for file in files.values where file.unreadable {
+            note("the file \(file.url.lastPathComponent) of a process that the tests launched can't be read, so its code isn't measured")
         }
         return added
     }
@@ -343,7 +377,7 @@ final class ProcessProfiles {
             }
         }
         let folders = searchFolders.map(\.path).joined(separator: ", ")
-        note("a process that the tests launched has a binary built with code coverage that isn't in \(folders.isEmpty ? "any build folder" : folders),"
+        note("\(Self.missingBinary) \(folders.isEmpty ? "any build folder" : folders),"
             + " so its code isn't measured. Pass the folder that contains it to Cucumber.coverageEnvironment(forProcess:binariesIn:)")
         return nil
     }

@@ -9,6 +9,7 @@
 //
 
 import Foundation
+// swiftlint:disable file_length
 import XCTest
 @testable import CucumberSwift
 
@@ -193,6 +194,98 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertNil(reporter.recorder)
     }
 
+    func testTheProcessEnvironmentIsEmptyAfterCoverageIsTurnedOff() {
+        var enabled = true
+        let reporter = CoverageReporter(isEnabled: { enabled },
+                                        coveragePath: { self.folder.path },
+                                        counters: { ProfileCounters(binaries: []) })
+        XCTAssertFalse(reporter.processEnvironment(name: "App", binariesIn: []).isEmpty)
+        enabled = false
+        XCTAssertEqual(reporter.processEnvironment(name: "App", binariesIn: []), [:])
+    }
+
+    func testTheBuildFoldersIncludeTheFolderOfALoadedTestBundleWithoutCodeCoverage() throws {
+        let bundle = try XCTUnwrap(Bundle.allBundles.map(\.bundlePath).first { $0.hasSuffix(".xctest") })
+        let folder = URL(fileURLWithPath: bundle).deletingLastPathComponent().resolvingSymlinksInPath()
+        XCTAssertTrue(ProcessProfiles.buildFolders(binaries: [], environment: [:]).contains(folder))
+    }
+
+    func testAProfileThatMatchedNoBinaryIsReadWhenASearchFolderIsAdded() throws {
+        let binary = try testBundle()
+        let processes = ProcessProfiles(folder: folder)
+        try continuousProfile(of: binary, counts: counts(binary, each: 1)).write(to: folder.appendingPathComponent("App-1.profraw"))
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertEqual(processes.problems.count, 1)
+
+        // The test follows the problem's advice, and a later launch has the same binary.
+        processes.search([URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        try continuousProfile(of: binary, counts: counts(binary, each: 2)).write(to: folder.appendingPathComponent("App-2.profraw"))
+        let read = processes.readNewBinaries()
+
+        XCTAssertEqual(read.map(\.path), [binary.path])
+        XCTAssertEqual(read.first?.counts(), counts(binary, each: 3))
+        XCTAssertEqual(processes.problems, [])
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+    }
+
+    func testABinaryLoadedHereAndInAProcessIsOneBinaryWithTheSumOfBothCounters() throws {
+        let binary = try testBundle()
+        var counters = ProfileCounters(binaries: [binary])
+        let processes = ProcessProfiles(folder: folder)
+        processes.search([URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        counters.readProcesses(processes)
+        try continuousProfile(of: binary, counts: counts(binary, each: 5)).write(to: folder.appendingPathComponent("App-1.profraw"))
+        let before = binary.counts()
+
+        XCTAssertTrue(counters.readNewProcessBinaries().isEmpty)
+
+        XCTAssertEqual(counters.binaries.count, 1)
+        // The test process keeps counting while it runs, so its counters are at least what they were.
+        let sum = counters.binaries[0].counts()
+        XCTAssertEqual(sum.count, before.count)
+        let words = { (bytes: [UInt8]) in bytes.withUnsafeBytes { Array($0.bindMemory(to: UInt64.self)) } }
+        XCTAssertTrue(zip(words(sum), words(before)).allSatisfy { $0 >= $1 + 5 })
+        let files = try counters.writeProfiles(named: "S", in: folder, counts: [sum])
+        XCTAssertEqual(files.count, 1)
+    }
+
+    func testAStepThatRegistersAProcessAfterItStartedHasItsCodeInItsRegions() throws {
+        let binary = try testBundle()
+        var settings = CoverageSettings()
+        settings.sources = ["ProcessProfilesTests.swift"]
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), settings: settings, runID: "run")
+        recorder.scenarioStarted()
+        recorder.backgroundFinished()
+        recorder.stepStarted()
+        // The first step to launch a process registers it, after the step has started.
+        let environment = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
+        try continuousProfile(of: binary, counts: binary.counts()).write(to: file)
+        recorder.stepFinished(line: 9, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Greet", tags: [], group: "9"))
+
+        let scenario = try XCTUnwrap(recorder.manifest.scenarios.first)
+        XCTAssertFalse(scenario.coverage?.steps.first?.regions.isEmpty ?? true)
+    }
+
+    func testAScenarioThatFinishedBeforeAnyProcessCodeWasFoundIsStillInTheManifest() throws {
+        let binary = try testBundle()
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), runID: "run")
+        let environment = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        recorder.scenarioStarted()
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Early", tags: [], group: "9"))
+        // A later scenario launches the process, so that the run has code.
+        recorder.scenarioStarted()
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
+        try continuousProfile(of: binary, counts: binary.counts()).write(to: file)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 12, name: "Late", tags: [], group: "13"))
+
+        let scenarios = recorder.manifest.scenarios
+        XCTAssertEqual(scenarios.map(\.name), ["Early", "Late"])
+        XCTAssertEqual(scenarios.first?.coverage?.regions, [])
+        XCTAssertEqual(scenarios.first?.coverage?.group, "9")
+    }
+
     func testTheProcessEnvironmentStartsTheRecorderBeforeTheFirstScenarioAndItsProblemsArePrinted() throws {
         var lines = [String]()
         let reporter = CoverageReporter(isEnabled: { true },
@@ -345,6 +438,16 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertNotNil(slice.section(segment: "__LLVM_COV", name: "__llvm_covmap"))
         XCTAssertNil(slice.section(segment: "__LLVM_COV", name: "__missing"))
         XCTAssertNil(slice.section(segment: "__OTHER", name: "__llvm_covmap"))
+    }
+
+    func testASegmentCommandThatEndsTheFileEarlyHasNoSections() throws {
+        func little(_ value: UInt32) -> [UInt8] { withUnsafeBytes(of: value.littleEndian) { Array($0) } }
+        // One load command that is only the 8-byte command header, as an incomplete file ends.
+        let header = little(0xFEED_FACF) + little(0) + little(0) + little(1) + little(1) + little(8) + little(0) + little(0)
+        try writeExecutable(Data(header + little(0x19) + little(8)), named: "Truncated")
+        let slice = try XCTUnwrap(MachFile(url: folder.appendingPathComponent("Truncated"))?.slices.first)
+        XCTAssertNil(slice.section(segment: nil, name: "__llvm_prf_names"))
+        XCTAssertNil(slice.section(segment: "__DATA", name: "__llvm_prf_names"))
     }
 
     func testAUniversalFileHasASliceForEachMachOImageInIt() throws {

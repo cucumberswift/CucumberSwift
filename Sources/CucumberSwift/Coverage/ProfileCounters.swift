@@ -111,6 +111,8 @@ struct ProfileCounters {
         #endif
         /// Why the binary has no coverage map.
         var mapProblem: String?
+        /// The same binary in processes that the tests launched, whose counters add to the ones in this process.
+        fileprivate var launched = [ProcessProfiles.Binary]()
 
         /// Whether the binary has a coverage map.
         var mapCanBeRead: Bool {
@@ -129,11 +131,40 @@ struct ProfileCounters {
             }
         }
 
+        /// The 64-bit counts of `first` and `second`, added.
+        private static func sum(_ first: [UInt8], _ second: [UInt8]) -> [UInt8] {
+            var result = first
+            result.withUnsafeMutableBytes { total in
+                second.withUnsafeBytes { other in
+                    for index in 0..<(total.count / 8) {
+                        let added = total.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self)
+                            &+ other.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self)
+                        total.storeBytes(of: added, toByteOffset: index * 8, as: UInt64.self)
+                    }
+                }
+            }
+            return result
+        }
+
+        /// Whether `process` is this binary, loaded in this process: the same names section, and counters of the same size.
+        fileprivate func isSameBinary(as process: ProcessProfiles.Binary) -> Bool {
+            guard case .loaded(let loaded) = source, loaded.counters.count == process.countersSize else { return false }
+            return loaded.names.elementsEqual(process.names)
+        }
+
         /// A copy of the binary's counters now. For a binary in other processes, the sum of its counters in each.
+        /// A binary that is loaded here and in a launched process has the sum of both.
         func counts() -> [UInt8] {
             switch source {
-                case .loaded(let loaded): [UInt8](loaded.counters)
-                case .process(let process): process.counts()
+                case .loaded(let loaded):
+                    var total = [UInt8](loaded.counters)
+                    for process in launched {
+                        let other = process.counts()
+                        guard other.count == total.count else { continue }
+                        total = Self.sum(total, other)
+                    }
+                    return total
+                case .process(let process): return process.counts()
             }
         }
     }
@@ -279,6 +310,12 @@ struct ProfileCounters {
         let first = binaries.count
         guard let processes else { return first..<first }
         for binary in processes.readNewBinaries() {
+            // The same binary as one loaded in this process, which is one binary whose counters are the sum, so
+            // that it has one profile file and one identity in `coverage merge`.
+            if let loaded = binaries.firstIndex(where: { $0.isSameBinary(as: binary) }) {
+                binaries[loaded].launched.append(binary)
+                continue
+            }
             var added = Binary(path: binary.path, uuid: binary.uuid, source: .process(binary))
             #if canImport(Compression)
             added.map = binary.map
@@ -392,6 +429,16 @@ extension ProfileCounters.Binary {
     /// 64-bit words, the data records, the counters, the bitmap bytes, and the names, each padded to 8 bytes.
     /// `llvm-profdata` reads it as it reads the runtime's.
     func rawProfile(counters: [UInt8]) -> Data {
+        // The bitmap of a binary that is loaded here and in processes: each bit set in any.
+        func combinedBitmap(of loaded: ProfileCounters.LoadedSections) -> [UInt8] {
+            var bits = [UInt8](loaded.bitmap)
+            for process in launched {
+                let other = process.bitmap()
+                guard other.count == bits.count else { continue }
+                for index in bits.indices { bits[index] |= other[index] }
+            }
+            return bits
+        }
         switch source {
             case .loaded(let loaded):
                 let address = { (buffer: UnsafeRawBufferPointer) in UInt64(UInt(bitPattern: buffer.baseAddress)) }
@@ -399,7 +446,7 @@ extension ProfileCounters.Binary {
                 return Self.rawProfile(version: loaded.version,
                                        data: [UInt8](loaded.data),
                                        counters: counters,
-                                       bitmap: [UInt8](loaded.bitmap),
+                                       bitmap: combinedBitmap(of: loaded),
                                        names: [UInt8](loaded.names),
                                        countersDelta: address(UnsafeRawBufferPointer(loaded.counters)) &- address(loaded.data),
                                        bitmapDelta: loaded.bitmap.baseAddress == nil ? 0 : address(loaded.bitmap) &- address(loaded.data),

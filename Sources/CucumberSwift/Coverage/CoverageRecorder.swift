@@ -278,8 +278,9 @@ final class CoverageRecorder {
 
     func stepStarted() {
         readProcesses()
-        // With processes, a step can launch the code to measure.
-        stepSnapshot = problem == nil && (code != nil || processes != nil) ? counters.snapshot() : nil
+        // Always, because a step can launch a process, and so add the code to measure, while it runs: the process's
+        // counters then count as gained since this snapshot, which has none of them.
+        stepSnapshot = problem == nil ? counters.snapshot() : nil
     }
 
     /// Notes the regions the step at `line` ran, unless it is one of the Background's.
@@ -330,7 +331,7 @@ final class CoverageRecorder {
                 duration: finished.duration,
                 featureLine: finished.featureLine,
                 issueFile: finished.issueFile?.absoluteString,
-                coverage: scenario.map { Self.coverage(of: $0, rule: finished.rule) }
+                coverage: scenario.map { Self.coverage(of: $0, rule: finished.rule) } ?? noCodeYet(finished)
             ))
         } catch {
             problem = "Couldn't write the scenario's coverage: \(error)"
@@ -339,6 +340,19 @@ final class CoverageRecorder {
         if let scenario {
             featureScenarios[finished.feature, default: []].append((finished.rule, scenario))
         }
+    }
+
+    /// A scenario that finished before any process's code was found has no code to score, but `coverage merge`
+    /// still lists it, with no regions, so that it counts in the merged scenarios. Nil without processes.
+    private func noCodeYet(_ finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage? {
+        guard processes != nil else { return nil }
+        return Self.coverage(of: CoverageScores.Scenario(name: finished.name,
+                                                         line: finished.line,
+                                                         tags: finished.tags,
+                                                         duration: finished.duration ?? 0,
+                                                         regions: [],
+                                                         group: finished.group),
+                             rule: finished.rule)
     }
 
     /// The scores of the feature at `feature`, its URI, from the scenarios of it that ran: one for its

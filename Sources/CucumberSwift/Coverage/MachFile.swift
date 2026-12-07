@@ -53,14 +53,17 @@ struct MachFile {
         /// no such section, or it is empty.
         func section(segment: String?, name sectionName: String) -> Data? {
             for offset in commands where u32(offset) == 0x19 { // LC_SEGMENT_64
+                // A truncated file can end inside the command, so read nothing the command doesn't contain.
+                let size = Int(u32(offset + 4))
+                guard size >= 72, offset + size <= bytes.count else { continue }
                 guard segment == nil || name(offset + 8) == segment else { continue }
-                for index in 0..<Int(u32(offset + 64)) {
+                for index in 0..<min(Int(u32(offset + 64)), (size - 72) / 80) {
                     let section = offset + 72 + index * 80
-                    guard section + 80 <= bytes.count, name(section) == sectionName else { continue }
-                    let size = Int(u64(section + 40))
+                    guard name(section) == sectionName else { continue }
+                    let length = Int(u64(section + 40))
                     let start = Int(u32(section + 48))
-                    guard size > 0, start + size <= bytes.count else { return nil }
-                    return bytes.subdata(in: (bytes.startIndex + start)..<(bytes.startIndex + start + size))
+                    guard length > 0, start + length <= bytes.count else { return nil }
+                    return bytes.subdata(in: (bytes.startIndex + start)..<(bytes.startIndex + start + length))
                 }
             }
             return nil
