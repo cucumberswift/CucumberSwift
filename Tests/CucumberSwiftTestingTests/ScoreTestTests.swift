@@ -62,6 +62,21 @@ import Testing
         #expect(coverage.map(\.line) == [1])
     }
 
+    // A run that selects only some score tests leaves the issues of the others to be printed at the end of the suite.
+    @Test func theIssuesOfScoreTestsThatDidNotRunAreDrained() {
+        let file = Self.file("Filtered")
+        let key = CoverageScoreTestState.key(of: file)
+        var state = CoverageScoreTestState()
+        state.start(key)
+        _ = state.hold(Self.issue(.coverage, severity: .error, file: file))
+        _ = state.hold(Self.issue(.redundancy, file: file, line: 2))
+        let redundancy = state.take(.redundancy, of: key, isLast: true)
+        let rest = state.drain()
+        #expect(redundancy.map(\.line) == [2])
+        #expect(rest.map(\.kind) == [.coverage])
+        #expect(state.drain().isEmpty && state.waiting.isEmpty)
+    }
+
     // A feature's error fails its score test of that kind, and a warning is printed too, as the XCTest runner does.
     @Test func aScoreTestRecordsItsFeaturesHeldIssues() async {
         let file = Self.file("Recorded")

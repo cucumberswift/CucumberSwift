@@ -60,6 +60,15 @@ struct CoverageScoreTestState {
         }
         return all.filter { $0.kind == kind }
     }
+
+    /// Takes every issue that no score test took, as when the run selects only some of a feature's score tests,
+    /// and ends the waiting.
+    mutating func drain() -> [CoverageIssue] {
+        let rest = held.values.flatMap { $0 }
+        held = [:]
+        waiting = []
+        return rest
+    }
 }
 
 extension Cucumber {
