@@ -98,6 +98,25 @@ import Testing
         #expect(printed.isEmpty)
     }
 
+    // The end of the suite records the issues that no score test took when the suite setting is on.
+    @Test func theEndOfTheSuiteRecordsUntakenScoreIssuesWithTheSuiteSetting() async {
+        let file = Self.file("EndOfSuite")
+        let cucumber = Cucumber.shared
+        let environment = cucumber.environment
+        defer {
+            cucumber.environment = environment
+            cucumber.scoreTests = CoverageScoreTestState()
+        }
+        cucumber.environment["CUCUMBER_COVERAGE_RECORDS_ISSUES_IN_SUITES"] = "YES"
+        cucumber.beginSuite()
+        cucumber.scoreTests.start(CoverageScoreTestState.key(of: file))
+        _ = cucumber.scoreTests.hold(Self.issue(.coverage, severity: .error, file: file))
+        await withKnownIssue {
+            await cucumber.endSuite()
+        }
+        #expect(cucumber.scoreTests.held.isEmpty)
+    }
+
     // A feature's error fails its score test of that kind, and a warning is printed too, as the XCTest runner does.
     @Test func aScoreTestRecordsItsFeaturesHeldIssues() async {
         let file = Self.file("Recorded")
