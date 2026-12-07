@@ -325,7 +325,6 @@ public final class Cucumber {
         resultsFolder = nil
         approvedScenarios.removeAll()
         startedScenarios.removeAll()
-        scoreTests = CoverageScoreTestState()
     }
 
     /// Starts the test suite for the observers, once. `CucumberSuiteTrait` calls it before the first test.
