@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
                     free(work);
                 }
             }
-            printf(queued ? "queued\n" : "not queued\n");
+            printf("%s\n", queued ? "queued" : "not queued");
             fflush(stdout);
             continue;
         }

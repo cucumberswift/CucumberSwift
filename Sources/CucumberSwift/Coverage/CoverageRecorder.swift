@@ -64,6 +64,8 @@ final class CoverageRecorder {
     /// Whether a registered process's binaries are also looked for in the folders where Xcode builds the products. The
     /// tests turn it off, to have a binary that no folder has.
     var searchesBuildFolders = true
+    /// Why a process's code isn't measured because the folder for its raw profiles couldn't be created.
+    private var processesFolderProblem: String?
     /// Whether the test bundle holds the code under test too, as `swift test` builds it, from the binaries in the
     /// test process.
     private var testBundleHoldsAllCode = false
@@ -75,6 +77,9 @@ final class CoverageRecorder {
     private var stepRuns = [CoverageScores.StepRun]()
     /// The counters when the running scenario's last step ended, with processes.
     private var lastStepEnd: ProfileCounters.Snapshot?
+    /// The counters when the Background finished. What a process does after that, before the first step starts, is
+    /// still the Background's.
+    private var backgroundEnd: ProfileCounters.Snapshot?
     private var pending: PendingScenario?
     /// The scenarios that finished before any process was registered, and so have no coverage yet: the position of
     /// each in ``scenarios``, and the scenario. A process registered later gives them empty coverage.
@@ -128,7 +133,7 @@ final class CoverageRecorder {
 
     /// Why some code that the processes the tests launched ran isn't measured.
     var processProblems: [String] {
-        processes?.problems ?? []
+        (processes?.problems ?? []) + [processesFolderProblem].compactMap { $0 }
     }
 
     /// The coverage folder: `path` when given, else `_cucumberCoverage` in the folder that Bazel keeps a
@@ -208,13 +213,18 @@ final class CoverageRecorder {
             do {
                 try FileManager.default.createDirectory(at: created.folder, withIntermediateDirectories: true)
             } catch {
+                processesFolderProblem = "CucumberSwift couldn't create the folder for the raw profiles of the processes the tests"
+                    + " launch (\(created.folder.path)): \(error.localizedDescription). Their code isn't measured."
                 return [:]
             }
             if searchesBuildFolders { created.search(ProcessProfiles.buildFolders(binaries: counters.binaries.map(\.path))) }
             processes = created
             counters.readProcesses(created)
             // The scenarios that finished before this one ran no code of a process, as far as anyone knows.
-            for (index, finished) in withoutCoverage { scenarios[index].coverage = emptyCoverage(of: finished) }
+            for (index, finished) in withoutCoverage {
+                scenarios[index].coverage = emptyCoverage(of: finished)
+                featureScenarios[finished.feature, default: []].append((finished.rule, emptyScenario(of: finished)))
+            }
             withoutCoverage = []
         }
         processes?.search(folders)
@@ -306,6 +316,7 @@ final class CoverageRecorder {
         stepSnapshot = nil
         stepRuns = []
         lastStepEnd = nil
+        backgroundEnd = nil
     }
 
     func stepStarted() {
@@ -314,6 +325,12 @@ final class CoverageRecorder {
         // steps, so what the counters gained since the previous step ended counts toward that step.
         // One reading ends the gap and starts the step, so that no counter's change falls between the two.
         var start: ProfileCounters.Snapshot?
+        if let end = backgroundEnd, let counts = backgroundCounts {
+            let advanced = counters.advance(since: end)
+            backgroundCounts = ProfileCounters.combined(counts, advanced.gain)
+            start = advanced.end
+            backgroundEnd = nil
+        }
         if let end = lastStepEnd, let last = stepRuns.last, code != nil {
             let advanced = counters.advance(since: end)
             stepRuns[stepRuns.count - 1] = CoverageScores.StepRun(line: last.line,
@@ -343,7 +360,9 @@ final class CoverageRecorder {
     func backgroundFinished() {
         readProcesses()
         guard let snapshot, code != nil else { return }
-        backgroundCounts = counters.differences(since: snapshot)
+        let advanced = counters.advance(since: snapshot)
+        backgroundCounts = advanced.gain
+        backgroundEnd = processes == nil ? nil : advanced.end
     }
 
     /// Notes that the scenario finished. With processes, the scenario is written at the next boundary, so that the
@@ -424,13 +443,16 @@ final class CoverageRecorder {
     }
 
     private func emptyCoverage(of finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage {
-        Self.coverage(of: CoverageScores.Scenario(name: finished.name,
-                                                  line: finished.line,
-                                                  tags: finished.tags,
-                                                  duration: finished.duration ?? 0,
-                                                  regions: [],
-                                                  group: finished.group),
-                      rule: finished.rule)
+        Self.coverage(of: emptyScenario(of: finished), rule: finished.rule)
+    }
+
+    private func emptyScenario(of finished: FinishedScenario) -> CoverageScores.Scenario {
+        CoverageScores.Scenario(name: finished.name,
+                                line: finished.line,
+                                tags: finished.tags,
+                                duration: finished.duration ?? 0,
+                                regions: [],
+                                group: finished.group)
     }
 
     /// The scores of the feature at `feature`, its URI, from the scenarios of it that ran: one for its

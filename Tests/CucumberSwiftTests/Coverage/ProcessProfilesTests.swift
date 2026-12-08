@@ -391,6 +391,49 @@ final class ProcessProfilesTests: XCTestCase {
         return recorder
     }
 
+    func testWorkAProcessDoesAfterTheBackgroundCountsTowardTheBackground() throws {
+        let binary = try testBundle()
+        var setCounts: ([UInt8]) -> Void = { _ in }
+        let recorder = try recorderWithAProcessThatHasRun(nothing: binary, counted: &setCounts)
+        recorder.scenarioStarted()
+        recorder.stepStarted()
+        recorder.stepFinished(line: 4, isBackground: true)
+        recorder.backgroundFinished()
+        // The Background's process works after the Background's last reading, before the first step starts.
+        _ = Self.greeting(for: "Ann")
+        setCounts(binary.counts())
+        recorder.stepStarted()
+        recorder.stepFinished(line: 9, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Greet", tags: [], group: "9"))
+
+        let coverage = try XCTUnwrap(recorder.manifest.scenarios.first?.coverage)
+        XCTAssertFalse(coverage.backgroundRegions.isEmpty)
+        XCTAssertEqual(coverage.steps.first?.regions, [])
+    }
+
+    func testAProcessesFolderThatCantBeCreatedIsReported() throws {
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), runID: "run")
+        // A file where the folder should go.
+        try Data().write(to: folder.appendingPathComponent("run-run").appendingPathComponent("processes"))
+
+        XCTAssertEqual(recorder.processEnvironment(name: "App", binariesIn: []), [:])
+        XCTAssertEqual(recorder.processProblems.count, 1)
+        XCTAssertTrue(recorder.processProblems[0].contains("couldn't create the folder"))
+    }
+
+    func testAScenarioThatFinishedBeforeAnyProcessWasRegisteredIsInItsFeatureScoresOnceOneIs() throws {
+        let binary = try testBundle()
+        var settings = CoverageSettings()
+        settings.sources = ["ProcessProfilesTests.swift"]
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), settings: settings, runID: "run")
+        recorder.scenarioStarted()
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Early", tags: [], group: "9"))
+        recorder.scenarioStarted()
+        _ = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+
+        XCTAssertEqual(recorder.scenarios(of: featureURI).map(\.name), ["Early"])
+    }
+
     func testWorkAProcessDoesBetweenTwoStepsCountsTowardTheEarlierStep() throws {
         let binary = try testBundle()
         var setCounts: ([UInt8]) -> Void = { _ in }

@@ -132,7 +132,7 @@ struct ProfileCounters {
         }
 
         /// The 64-bit counts of `first` and `second`, added.
-        private static func sum(_ first: [UInt8], _ second: [UInt8]) -> [UInt8] {
+        fileprivate static func sum(_ first: [UInt8], _ second: [UInt8]) -> [UInt8] {
             var result = first
             result.withUnsafeMutableBytes { total in
                 second.withUnsafeBytes { other in
@@ -374,6 +374,18 @@ struct ProfileCounters {
     func advance(since snapshot: Snapshot) -> (gain: [[UInt8]], end: Snapshot) {
         let end = self.snapshot()
         return (differences(from: snapshot, to: end), end)
+    }
+
+    /// The counts of two gains, one after the other, added for each binary. A binary that only one of them has keeps
+    /// its counts.
+    static func combined(_ first: [[UInt8]], _ second: [[UInt8]]) -> [[UInt8]] {
+        (0..<max(first.count, second.count)).map { index in
+            let before = index < first.count ? first[index] : []
+            let after = index < second.count ? second[index] : []
+            if before.isEmpty { return after }
+            if after.isEmpty || after.count != before.count { return before }
+            return Binary.sum(before, after)
+        }
     }
 
     /// What each binary's counters gained between two snapshots, as ``differences(since:)`` returns it.
