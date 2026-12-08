@@ -36,12 +36,15 @@ final class GreeterHost {
         try process.run()
     }
 
-    /// Returns once the host has finished the work it queued with a `later:` line, or after 5 seconds.
-    func waitForQueuedWork() {
+    /// Returns whether the host finished the work it queued with a `later:` line, within 5 seconds. The host answers
+    /// `pending` from its main thread at once, because its workers run on other threads.
+    func waitForQueuedWork() -> Bool {
         let deadline = Date().addingTimeInterval(5)
-        while send("pending") != "0", Date() < deadline {
+        while Date() < deadline {
+            if send("pending") == "0" { return true }
             Thread.sleep(forTimeInterval: 0.01)
         }
+        return false
     }
 
     /// Sends `line` to the host, and returns its reply.
@@ -74,13 +77,13 @@ extension Cucumber: @retroactive StepImplementation {
         }
         When("I wait {int} milliseconds") { match, _ in
             try await Task.sleep(nanoseconds: UInt64(try match.first(\.int)) * 1_000_000)
-            GreeterHost.running?.waitForQueuedWork()
+            #expect(GreeterHost.running?.waitForQueuedWork() ?? false, "The host didn't finish the work it queued.")
         }
         AfterScenario { scenario in
             // Keeps the scenario open after its last step, as an app's animation does, so the host's work comes after the step.
             if scenario.tags.contains("pause") {
                 try await Task.sleep(nanoseconds: 400_000_000)
-                GreeterHost.running?.waitForQueuedWork()
+                #expect(GreeterHost.running?.waitForQueuedWork() ?? false, "The host didn't finish the work it queued.")
             }
         }
         Then("the reply is {string}") { match, _ in

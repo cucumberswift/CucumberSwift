@@ -361,10 +361,15 @@ final class ProcessProfiles {
     /// A process can keep working after the step that started the work returns, as an app does after a UI step, and
     /// the work then counts toward that step and its scenario, not the next one. A process that never stops counting,
     /// such as one with a timer, is read at `limit`. Work that starts later than `quiet` after the step still counts
-    /// toward whatever is reading when it happens.
-    func settle(quiet: TimeInterval = 0.1, interval: TimeInterval = 0.02, limit: TimeInterval = 1) {
+    /// toward whatever is reading when it happens. `afterFirstReading` runs once, after the first reading of the
+    /// counters, which lets a test change them at a known moment.
+    func settle(quiet: TimeInterval = 0.1,
+                interval: TimeInterval = 0.02,
+                limit: TimeInterval = 1,
+                afterFirstReading: () -> Void = {}) {
         let deadline = Date().addingTimeInterval(limit)
         var last = fingerprint()
+        afterFirstReading()
         var changed = Date()
         while Date() < deadline, Date().timeIntervalSince(changed) < quiet {
             Thread.sleep(forTimeInterval: interval)
