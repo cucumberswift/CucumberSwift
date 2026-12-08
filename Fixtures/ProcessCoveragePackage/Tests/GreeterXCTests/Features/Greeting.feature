@@ -29,3 +29,8 @@ Feature: Greeting
     When I greet "later:1000:Dr Who"
     And I wait 1100 milliseconds
     Then the reply is "queued"
+
+  @pause
+  Scenario: Greet a nurse after the scenario
+    When I greet "later:200:Nurse Joy"
+    Then the reply is "queued"

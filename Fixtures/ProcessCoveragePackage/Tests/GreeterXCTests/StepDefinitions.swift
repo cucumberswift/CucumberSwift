@@ -70,6 +70,10 @@ extension Cucumber: @retroactive StepImplementation {
         When("I wait {int} milliseconds") { match, _ in
             Thread.sleep(forTimeInterval: Double(try match.first(\.int)) / 1000)
         }
+        AfterScenario { scenario in
+            // Keeps the scenario open after its last step, as an app's animation does, so the host's work comes after the step.
+            if scenario.tags.contains("pause") { Thread.sleep(forTimeInterval: 0.4) }
+        }
         Then("the reply is {string}") { match, _ in
             XCTAssertEqual(World.reply, try match.first(\.string))
         }

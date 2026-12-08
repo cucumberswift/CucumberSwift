@@ -1,6 +1,6 @@
 # Lines `mise run test-fixtures` expects in this fixture's test output. They show that each runner scored the code
 # that ran in the host process, left the Background's code out of the redundancy, and printed the feature's warnings.
-CucumberSwift coverage: Greeting: 100% of the code its scenarios ran (17 of 17 regions in 2 functions), 100% of all measured code, redundancy 17%
+CucumberSwift coverage: Greeting: 100% of the code its scenarios ran (20 of 20 regions in 2 functions), 100% of all measured code, redundancy 14%
 Test Case '-[Greeting › Coverage scores Coverage]' passed
 Test Case '-[Greeting › Coverage scores Redundancy]' passed
 # The XCTest runner prints the copy of the feature file in its test bundle, and the Swift Testing runner the source file.

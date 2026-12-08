@@ -25,6 +25,9 @@ func greeting(for name: String) -> String {
     if name.hasPrefix("Prof ") {
         return "Hello, professor!"
     }
+    if name.hasPrefix("Nurse ") {
+        return "Hello, nurse!"
+    }
     if name.hasPrefix("Dr ") {
         return "Hello, doctor!"
     }

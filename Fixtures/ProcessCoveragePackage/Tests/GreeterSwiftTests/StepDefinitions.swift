@@ -67,6 +67,10 @@ extension Cucumber: @retroactive StepImplementation {
         When("I wait {int} milliseconds") { match, _ in
             try await Task.sleep(nanoseconds: UInt64(try match.first(\.int)) * 1_000_000)
         }
+        AfterScenario { scenario in
+            // Keeps the scenario open after its last step, as an app's animation does, so the host's work comes after the step.
+            if scenario.tags.contains("pause") { try await Task.sleep(nanoseconds: 400_000_000) }
+        }
         Then("the reply is {string}") { match, _ in
             let expected = try match.first(\.string)
             #expect(World.reply == expected)
