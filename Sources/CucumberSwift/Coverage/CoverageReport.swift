@@ -32,6 +32,8 @@ struct CoverageIssue: Equatable {
     let file: URL?
     let line: Int
     var kind = Kind.coverage
+    /// The line of the `Feature:` the issue belongs to, which tells apart features written in one Swift file.
+    var featureLine: Int?
 
     /// The issue as a compiler prints a warning or an error, `file:line: warning: message`, which each
     /// runner prints.

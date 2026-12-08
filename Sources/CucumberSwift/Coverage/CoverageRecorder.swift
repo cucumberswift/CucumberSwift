@@ -107,6 +107,12 @@ final class CoverageRecorder {
         }
     }
 
+    /// Where a feature's scenarios are kept: by its URI and the line of its `Feature:`, because features written
+    /// in the Swift DSL can share one file, and so one URI.
+    static func bucket(of feature: String, line: Int?) -> String {
+        "\(feature)#\(line ?? 0)"
+    }
+
     /// The run's folder, `run-<id>` inside `coverageFolder`, which this creates. With `removesEarlierRuns`,
     /// it first deletes the folders that earlier runs left there, as in the default coverage folder, which
     /// nothing else empties. A folder that you set may collect several runs to merge, and is left as it is.
@@ -261,7 +267,7 @@ final class CoverageRecorder {
             return
         }
         if let scenario {
-            featureScenarios[finished.feature, default: []].append((finished.rule, scenario))
+            featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, scenario))
         }
     }
 
@@ -280,7 +286,7 @@ final class CoverageRecorder {
     /// run has no scores, or none of the feature's scenarios ran.
     /// With `detections`, the redundancy also judges the scenarios by the mutants they detect.
     func featureFinished(feature: String, featureName: String, line: Int, detections: CoverageScores.Detections? = nil) -> [PartScores] {
-        guard let ran = featureScenarios.removeValue(forKey: feature),
+        guard let ran = featureScenarios.removeValue(forKey: Self.bucket(of: feature, line: line)),
               problem == nil, settings.scoresOffReason == nil, let code else { return [] }
         let parts = CoverageScores.parts(of: ran, code: code, isRedundancy: settings.isRedundancy, detections: detections)
         for part in parts {
@@ -308,8 +314,8 @@ final class CoverageRecorder {
 
 // What the Mutation test reads while a feature runs.
 extension CoverageRecorder {
-    /// The scenarios of the feature at `feature`, its URI, that ran so far, with the regions each ran.
-    func scenarios(of feature: String) -> [CoverageScores.Scenario] {
-        featureScenarios[feature]?.map(\.scenario) ?? []
+    /// The scenarios of the feature at `feature`, its URI, and `line`, that ran so far, with the regions each ran.
+    func scenarios(of feature: String, line: Int) -> [CoverageScores.Scenario] {
+        featureScenarios[Self.bucket(of: feature, line: line)]?.map(\.scenario) ?? []
     }
 }

@@ -33,4 +33,16 @@ final class ScoreTestSourceTests: XCTestCase {
         XCTAssertEqual(source.components(separatedBy: "arguments: await CucumberSwiftTesting.Cucumber.shared.dslScoreFeatures()").count - 1, 3)
         XCTAssertFalse(SwiftTestingSource.generate([], dslFeatures: false).contains("Swift DSL coverage scores"))
     }
+
+    // A feature titled like the Swift DSL's suite gets another name, so that the generated code compiles.
+    func testAFeatureTitledLikeTheSwiftDSLScoresSuiteGetsAnotherName() {
+        let text = """
+        Feature: Swift DSL coverage scores
+          Scenario: One
+            Given an apple
+        """
+        let source = SwiftTestingSource.generate([.init(path: "/Features/Test.feature", file: FeatureFile(parsing: text, uri: "/Features/Test.feature"))], dslFeatures: true)
+        XCTAssertEqual(source.components(separatedBy: "struct SwiftDSLCoverageScores {").count - 1, 1)
+        XCTAssertTrue(source.contains("struct SwiftDSLCoverageScores_2 {"))
+    }
 }

@@ -114,7 +114,7 @@ enum SwiftTestingSource {
 
         """
         var data = Data()
-        var suiteNames = Set<String>()
+        var suiteNames: Set<String> = dslFeatures ? ["SwiftDSLCoverageScores"] : []
         for input in inputs {
             for feature in input.file.features where !feature.scenarios.isEmpty {
                 let name = uniqueName(FeatureFile.typeName(for: feature.title), fallback: "Feature", in: &suiteNames)

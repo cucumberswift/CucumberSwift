@@ -62,6 +62,12 @@ struct DSLFeatures {
 }
 
 extension Cucumber {
+    /// Whether a feature of the Swift DSL finishes in its score tests, not after its last scenario: the generated
+    /// tests have them, and coverage is on, so that the tests run.
+    var finishesInScoreTests: Bool {
+        dsl.scoreFeaturesRequested && CucumberSettings.isCoverage(environment: environment)
+    }
+
     /// Hands a feature of the Swift DSL to the runner: each scenario becomes a `GherkinScenario` of the feature,
     /// and its steps' bodies are kept for when it runs.
     func addDSLFeature(_ feature: Feature, scenarios: [Scenario]) {
@@ -132,12 +138,6 @@ extension Cucumber {
             guard keys.insert(DSLFeatures.featureKey(of: scenario)).inserted else { return nil }
             return DSLFeatureScore(file: scenario.file, title: scenario.featureTitle, line: scenario.featureLine)
         }
-    }
-
-    /// Whether a feature of the Swift DSL finishes in its score tests, not after its last scenario: the generated
-    /// tests have them, and coverage is on, so that the tests run.
-    var finishesInScoreTests: Bool {
-        dsl.scoreFeaturesRequested && CucumberSettings.isCoverage(environment: environment)
     }
 
     /// Fails the suite when `setupSteps()` wrote features in the Swift DSL but the generated tests have no "Swift DSL

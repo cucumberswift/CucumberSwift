@@ -72,7 +72,7 @@ final class CoverageReporterTests: XCTestCase {
             XCTAssertEqual(Self.branch(of: 1), 1)
             reporter.didFinish(scenario: scenario, result: .passed, duration: duration)
         }
-        XCTAssertEqual(reporter.recorder?.scenarios(of: feature.uri).count, 2, "Both runs are measured")
+        XCTAssertEqual(reporter.recorder?.scenarios(of: feature.uri, line: Int(feature.location.line)).count, 2, "Both runs are measured")
     }
 
     func testTheReporterLeavesTheBackgroundsStepsOutOfTheRedundantSteps() throws {

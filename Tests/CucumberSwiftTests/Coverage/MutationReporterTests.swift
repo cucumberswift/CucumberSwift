@@ -223,7 +223,7 @@ final class MutationReporterTests: XCTestCase {
         cucumber.setupBeforeHooksFor(step)
         reporter.didFinish(scenario: scenario, result: .passed, duration: Measurement(value: 1, unit: UnitDuration.seconds))
         let recorder = try XCTUnwrap(reporter.recorder)
-        let ran = recorder.scenarios(of: feature.uri).first?.regions ?? []
+        let ran = recorder.scenarios(of: feature.uri, line: Int(feature.location.line)).first?.regions ?? []
         let hookCode = recorder.regions(file: "MutationReporterTests.swift", line: adultLine + 1)
         XCTAssertFalse(hookCode.isEmpty)
         XCTAssertTrue(hookCode.isSubset(of: ran), "The code a BeforeScenario hook ran belongs to the scenario")

@@ -41,8 +41,9 @@ struct CoverageScoreTestState {
     /// The issues the score tests record, by their feature file's URL.
     private(set) var held = [String: [CoverageIssue]]()
 
-    static func key(of file: URL?) -> String {
-        file?.absoluteString ?? ""
+    /// The key of the feature at `line` of `file`: features written in one Swift file share the file.
+    static func key(of file: URL?, line: Int?) -> String {
+        "\(file?.absoluteString ?? "")#\(line ?? 0)"
     }
 
     /// Notes that the score tests of the feature at `key` run, so that its issues wait for them.
@@ -53,7 +54,7 @@ struct CoverageScoreTestState {
     /// Holds `issue` for its feature's score tests, and returns whether it did: not when its feature has none
     /// running, as when they are left out of the run, or already ran.
     mutating func hold(_ issue: CoverageIssue) -> Bool {
-        let key = Self.key(of: issue.file)
+        let key = Self.key(of: issue.file, line: issue.featureLine)
         guard waiting.contains(key) else { return false }
         held[key, default: []].append(issue)
         return true
@@ -99,7 +100,7 @@ extension Cucumber {
     /// unless it has finished, and records the feature's issues of the test's kind in the test. A feature
     /// finishes only once, so the first score test to run finishes it, as for a run of only some of them.
     public func runScoreTest(_ test: CoverageScoreTest, file: String, title: String, line: Int) async {
-        let key = CoverageScoreTestState.key(of: URL(fileURLWithPath: file))
+        let key = CoverageScoreTestState.key(of: URL(fileURLWithPath: file), line: line)
         scoreTests.start(key)
         await endFeature(file: file, title: title, line: line)
         let kinds = CoverageIssue.Kind.allCases.filter { $0 != .mutation || scoreSettings.isMutationTesting }
