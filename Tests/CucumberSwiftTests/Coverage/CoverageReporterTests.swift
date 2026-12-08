@@ -75,6 +75,47 @@ final class CoverageReporterTests: XCTestCase {
         XCTAssertEqual(reporter.recorder?.scenarios(of: feature.uri, line: Int(feature.location.line)).count, 2, "Both runs are measured")
     }
 
+    // Features can share a URI, as two written in one Swift file do, so each issue carries the line of its own feature,
+    // which the Swift Testing runner holds it by for that feature's score tests (#510).
+    func testEachIssueCarriesTheLineOfTheFeatureItBelongsTo() throws {
+        var settings = CoverageSettings()
+        settings.sources = ["CoverageReporterTests.swift"]
+        settings.errorLevel = 100
+        let probe = CoverageRecorder(coverageFolder: folder, settings: settings)
+        try XCTSkipIf(probe.code?.functions.isEmpty ?? true, "This test file wasn't built with code coverage.")
+        let path = folder.path
+        var issues = [CoverageIssue]()
+        let reporter = CoverageReporter(isEnabled: { true }, coveragePath: { path }, settings: { settings }, record: { issues.append($0) })
+        let first = try XCTUnwrap(Cucumber(withString: """
+        Feature: First
+            Scenario: One
+                Given a user
+        """).features.first)
+        let second = try XCTUnwrap(Cucumber(withString: """
+
+
+        Feature: Second
+            Scenario: Two
+                Given a user
+        """).features.first)
+        XCTAssertEqual(first.uri, second.uri)
+        let duration = Measurement(value: 1, unit: UnitDuration.seconds)
+        reporter.testSuiteStarted(at: Date())
+        for feature in [first, second] {
+            let scenario = try XCTUnwrap(feature.scenarios.first)
+            reporter.didStart(feature: feature, at: Date())
+            reporter.didStart(scenario: scenario, at: Date())
+            XCTAssertEqual(Self.branch(of: 1), 1)
+            reporter.didFinish(scenario: scenario, result: .passed, duration: duration)
+        }
+        // Both features finish last, as the Swift Testing runner finishes them in their score tests.
+        reporter.didFinish(feature: first, result: .passed, duration: duration)
+        reporter.didFinish(feature: second, result: .passed, duration: duration)
+        let lines = [Int(first.location.line), Int(second.location.line)]
+        XCTAssertNotEqual(lines[0], lines[1])
+        XCTAssertEqual(issues.compactMap(\.featureLine), lines, "\(issues)")
+    }
+
     func testTheReporterLeavesTheBackgroundsStepsOutOfTheRedundantSteps() throws {
         var settings = CoverageSettings()
         settings.sources = ["CoverageReporterTests.swift"]

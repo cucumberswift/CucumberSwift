@@ -271,6 +271,8 @@ extension CucumberTests {
                 Given(_macroStep: (), stepText: "I: start()", line: 3, column: 1, file: "/B.swift")
             }
         }
+        // Coverage off, whether or not this test process was built with code coverage.
+        Cucumber.shared.environment = ["CUCUMBER_COVERAGE": "NO"]
         let features = Cucumber.shared.dslScoreFeatures()
         #expect(features.map(\.title) == ["F", "G"])
         #expect(!Cucumber.shared.finishesInScoreTests)

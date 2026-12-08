@@ -18,6 +18,11 @@ extension CucumberTests {
             CoverageIssue(severity: severity, message: "\(kind) issue", file: file, line: line, kind: kind, featureLine: featureLine)
         }
 
+        /// Whether `recorded` is an issue about the feature file `file`, which only the score issues of these tests are.
+        private nonisolated static func isIssue(_ recorded: Issue, in file: URL) -> Bool {
+            recorded.sourceLocation?.filePath == file.path && "\(recorded.comments)".contains("issue")
+        }
+
         private static func file(_ name: String) -> URL {
             FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString).feature")
         }
@@ -115,7 +120,7 @@ extension CucumberTests {
             printed = []
             await withKnownIssue {
                 cucumber.reportUntakenScoreIssues(asIssue: true) { printed.append($0) }
-            }
+            } matching: { Self.isIssue($0, in: file) }
             #expect(printed.isEmpty)
         }
 
@@ -124,8 +129,12 @@ extension CucumberTests {
             let file = Self.file("EndOfSuite")
             let cucumber = Cucumber.shared
             let environment = cucumber.environment
+            let dsl = cucumber.dsl
+            // Another test's leftover DSL definitions would be reported again by `endSuite()`.
+            cucumber.dsl = DSLFeatures()
             defer {
                 cucumber.environment = environment
+                cucumber.dsl = dsl
                 cucumber.scoreTests = CoverageScoreTestState()
             }
             cucumber.environment["CUCUMBER_COVERAGE_RECORDS_ISSUES_IN_SUITES"] = "YES"
@@ -134,7 +143,7 @@ extension CucumberTests {
             _ = cucumber.scoreTests.hold(Self.issue(.coverage, severity: .error, file: file))
             await withKnownIssue {
                 await cucumber.endSuite()
-            }
+            } matching: { Self.isIssue($0, in: file) }
             #expect(cucumber.scoreTests.held.isEmpty)
         }
 
@@ -148,7 +157,7 @@ extension CucumberTests {
             cucumber.receive(Self.issue(.redundancy, file: file))
             await withKnownIssue {
                 await cucumber.runScoreTest(.coverage, file: file.path, title: "Recorded", line: 1)
-            }
+            } matching: { Self.isIssue($0, in: file) }
             #expect(cucumber.scoreTests.held[CoverageScoreTestState.key(of: file, line: 1)]?.map(\.kind) == [.redundancy])
         }
 
