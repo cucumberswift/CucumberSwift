@@ -296,6 +296,18 @@ struct ProfileCounters {
         return result
     }
 
+    /// The counts of two gains, one after the other, added for each binary. A binary that only one of them has keeps
+    /// its counts.
+    static func combined(_ first: [[UInt8]], _ second: [[UInt8]]) -> [[UInt8]] {
+        (0..<max(first.count, second.count)).map { index in
+            let before = index < first.count ? first[index] : []
+            let after = index < second.count ? second[index] : []
+            if before.isEmpty { return after }
+            if after.isEmpty || after.count != before.count { return before }
+            return Binary.sum(before, after)
+        }
+    }
+
     init(binaries: [Binary], unsupportedVersions: [UInt64] = []) {
         self.binaries = binaries
         self.unsupportedVersions = unsupportedVersions
@@ -380,18 +392,6 @@ struct ProfileCounters {
     func advance(since snapshot: Snapshot) -> (gain: [[UInt8]], end: Snapshot) {
         let end = self.snapshot()
         return (differences(from: snapshot, to: end), end)
-    }
-
-    /// The counts of two gains, one after the other, added for each binary. A binary that only one of them has keeps
-    /// its counts.
-    static func combined(_ first: [[UInt8]], _ second: [[UInt8]]) -> [[UInt8]] {
-        (0..<max(first.count, second.count)).map { index in
-            let before = index < first.count ? first[index] : []
-            let after = index < second.count ? second[index] : []
-            if before.isEmpty { return after }
-            if after.isEmpty || after.count != before.count { return before }
-            return Binary.sum(before, after)
-        }
     }
 
     /// What each binary's counters gained between two snapshots, as ``differences(since:)`` returns it.
