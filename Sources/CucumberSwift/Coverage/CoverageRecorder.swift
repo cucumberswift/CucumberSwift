@@ -73,6 +73,11 @@ final class CoverageRecorder {
     /// The counters when the running scenario's last step ended, with processes.
     private var lastStepEnd: ProfileCounters.Snapshot?
     private var pending: PendingScenario?
+    /// The scenarios that finished before any process was registered, and so have no coverage yet: the position of
+    /// each in ``scenarios``, and the scenario. A process registered later gives them empty coverage.
+    private var withoutCoverage = [(index: Int, finished: FinishedScenario)]()
+    /// The counters' reading that ended the scenario written last.
+    private var flushedAt: ProfileCounters.Snapshot?
     private var scenarios = [ScenarioRecord]()
     private var features = [FeatureRecord]()
     private var problem: String?
@@ -205,6 +210,9 @@ final class CoverageRecorder {
             created.search(ProcessProfiles.buildFolders(binaries: counters.binaries.map(\.path)))
             processes = created
             counters.readProcesses(created)
+            // The scenarios that finished before this one ran no code of a process, as far as anyone knows.
+            for (index, finished) in withoutCoverage { scenarios[index].coverage = emptyCoverage(of: finished) }
+            withoutCoverage = []
         }
         processes?.search(folders)
         return processes.map { ["LLVM_PROFILE_FILE": $0.profileFile(name: name)] } ?? [:]
@@ -285,9 +293,12 @@ final class CoverageRecorder {
 
     func scenarioStarted() {
         // The scenario that finished before this one gets the work its processes did since, as the counters now are.
+        flushedAt = nil
         flushPending(settles: false)
+        let flushed = flushedAt
         readProcesses()
-        snapshot = problem == nil ? counters.snapshot() : nil
+        // The reading that ended the scenario before this one starts this one, unless a binary was added since.
+        snapshot = problem == nil ? (flushed.flatMap { $0.binaryCount == counters.binaries.count ? $0 : nil } ?? counters.snapshot()) : nil
         backgroundCounts = nil
         stepSnapshot = nil
         stepRuns = []
@@ -298,14 +309,18 @@ final class CoverageRecorder {
         readProcesses()
         // A process can keep working after the step that started the work returns. Nothing else runs between two
         // steps, so what the counters gained since the previous step ended counts toward that step.
+        // One reading ends the gap and starts the step, so that no counter's change falls between the two.
+        var start: ProfileCounters.Snapshot?
         if let end = lastStepEnd, let last = stepRuns.last, code != nil {
+            let advanced = counters.advance(since: end)
             stepRuns[stepRuns.count - 1] = CoverageScores.StepRun(line: last.line,
-                                                                  regions: last.regions.union(regions(ran: counters.differences(since: end))))
+                                                                  regions: last.regions.union(regions(ran: advanced.gain)))
+            start = advanced.end
         }
         lastStepEnd = nil
         // Always, because a step can launch a process, and so add the code to measure, while it runs: the process's
         // counters then count as gained since this snapshot, which has none of them.
-        stepSnapshot = problem == nil ? counters.snapshot() : nil
+        stepSnapshot = problem == nil ? (start ?? counters.snapshot()) : nil
     }
 
     /// Notes the regions the step at `line` ran, unless it is one of the Background's.
@@ -314,8 +329,10 @@ final class CoverageRecorder {
         stepSnapshot = nil
         guard !isBackground else { return }
         readProcesses()
-        stepRuns.append(CoverageScores.StepRun(line: line, regions: regions(ran: counters.differences(since: snapshot))))
-        lastStepEnd = processes == nil ? nil : counters.snapshot()
+        // One reading ends the step and starts the gap after it.
+        let advanced = counters.advance(since: snapshot)
+        stepRuns.append(CoverageScores.StepRun(line: line, regions: regions(ran: advanced.gain)))
+        lastStepEnd = processes == nil ? nil : advanced.end
     }
 
     /// Notes the code the running scenario ran so far: its Background steps, which have just finished.
@@ -351,13 +368,17 @@ final class CoverageRecorder {
         pending = nil
         if settles { counters.settleProcesses() }
         readProcesses()
+        // One reading ends the last step's gap and the scenario, and starts the next scenario, so that no counter's
+        // change falls between them.
+        let reading = counters.snapshot()
+        flushedAt = reading
         if let end = scenario.lastStepEnd, let last = scenario.stepRuns.last, code != nil {
             scenario.stepRuns[scenario.stepRuns.count - 1] = CoverageScores.StepRun(
-                line: last.line, regions: last.regions.union(regions(ran: counters.differences(since: end))))
+                line: last.line, regions: last.regions.union(regions(ran: counters.differences(from: end, to: reading))))
         }
         let finished = scenario.finished
         let fileName = String(format: "S%04d-L%d", scenarios.count + 1, finished.line)
-        let counts = counters.differences(since: scenario.snapshot)
+        let counts = counters.differences(from: scenario.snapshot, to: reading)
         let scored = code.map { _ in
             CoverageScores.Scenario(name: finished.name,
                                     line: finished.line,
@@ -382,6 +403,7 @@ final class CoverageRecorder {
                 issueFile: finished.issueFile?.absoluteString,
                 coverage: scored.map { Self.coverage(of: $0, rule: finished.rule) } ?? noCodeYet(finished)
             ))
+            if scored == nil, processes == nil { withoutCoverage.append((scenarios.count - 1, finished)) }
         } catch {
             problem = "Couldn't write the scenario's coverage: \(error)"
             return
@@ -395,13 +417,17 @@ final class CoverageRecorder {
     /// still lists it, with no regions, so that it counts in the merged scenarios. Nil without processes.
     private func noCodeYet(_ finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage? {
         guard processes != nil else { return nil }
-        return Self.coverage(of: CoverageScores.Scenario(name: finished.name,
-                                                         line: finished.line,
-                                                         tags: finished.tags,
-                                                         duration: finished.duration ?? 0,
-                                                         regions: [],
-                                                         group: finished.group),
-                             rule: finished.rule)
+        return emptyCoverage(of: finished)
+    }
+
+    private func emptyCoverage(of finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage {
+        Self.coverage(of: CoverageScores.Scenario(name: finished.name,
+                                                  line: finished.line,
+                                                  tags: finished.tags,
+                                                  duration: finished.duration ?? 0,
+                                                  regions: [],
+                                                  group: finished.group),
+                      rule: finished.rule)
     }
 
     /// The scores of the feature at `feature`, its URI, from the scenarios of it that ran: one for its

@@ -71,9 +71,9 @@ private final class ProfileFile {
 
     /// The file isn't kept open between reads, so that a run that launches many processes doesn't use a
     /// descriptor for each of them.
-    init?(url: URL) {
-        guard FileManager.default.isReadableFile(atPath: url.path) else { return nil }
+    init(url: URL) {
         self.url = url
+        unreadable = !FileManager.default.isReadableFile(atPath: url.path)
     }
 
     /// `count` bytes at `offset` in the file, or nil if it doesn't hold them.
@@ -87,6 +87,7 @@ private final class ProfileFile {
         defer { close(descriptor) }
         var bytes = [UInt8](repeating: 0, count: length)
         let read = bytes.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, length, off_t(offset)) }
+        if read < 0 { unreadable = true }
         return read == length ? bytes : nil
     }
 
@@ -180,11 +181,15 @@ final class ProcessProfiles {
             var total = [UInt8](repeating: 0, count: countersSize)
             for launch in launches {
                 guard let counts = launch.file.read(at: launch.countersOffset, count: countersSize) else { continue }
+                let counted = launch.counted
                 total.withUnsafeMutableBytes { total in
                     counts.withUnsafeBytes { counts in
                         for index in 0..<(countersSize / 8) {
-                            let sum = total.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self)
-                                &+ counts.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self)
+                            var added = counts.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self)
+                            if let counted, counted.count == countersSize {
+                                added &-= counted.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self) }
+                            }
+                            let sum = total.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self) &+ added
                             total.storeBytes(of: sum, toByteOffset: index * 8, as: UInt64.self)
                         }
                     }
@@ -215,6 +220,9 @@ final class ProcessProfiles {
         let file: ProfileFile
         let countersOffset: Int
         let bitmapOffset: Int
+        /// The counters that the raw profile already had when it was matched to its binary after the search folders
+        /// grew. They come from work done before then, so no later interval counts them.
+        var counted: [UInt8]?
     }
 
     /// The start of the problem that a raw profile matches no binary, which is removed once every one matches.
@@ -294,9 +302,11 @@ final class ProcessProfiles {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         var added = [Binary]()
         var incoming = [Unmatched]()
+        var retried = 0
         if retryUnmatched {
             retryUnmatched = false
             incoming = unmatched
+            retried = unmatched.count
             unmatched = []
             unmatchedNames = []
         }
@@ -304,17 +314,22 @@ final class ProcessProfiles {
             let file: ProfileFile
             if let known = files[name] {
                 file = known
-            } else if let opened = ProfileFile(url: folder.appendingPathComponent(name)) {
-                file = opened
-                files[name] = opened
             } else {
-                continue
+                file = ProfileFile(url: folder.appendingPathComponent(name))
+                files[name] = file
             }
             incoming += file.readNewProfiles().map { Unmatched(file: file, profile: $0) }
         }
-        for item in incoming {
+        for (position, item) in incoming.enumerated() {
             let profile = item.profile
-            let launch = Launch(file: item.file, countersOffset: profile.countersOffset, bitmapOffset: profile.bitmapOffset)
+            var launch = Launch(file: item.file, countersOffset: profile.countersOffset, bitmapOffset: profile.bitmapOffset)
+            if position < retried {
+                // Work the process did before its binary was found belongs to no interval that is still open.
+                launch.counted = item.file.read(at: profile.countersOffset, count: profile.countersSize)
+                if launch.counted?.contains(where: { $0 != 0 }) == true {
+                    note("a process that the tests launched ran code before CucumberSwift found its binary, and that code isn't scored")
+                }
+            }
             if let binary = binaries[profile.names] {
                 if binary.countersSize == profile.countersSize { binary.launches.append(launch) }
             } else if !unmatchedNames.contains(profile.names), let binary = binary(of: profile) {
@@ -357,11 +372,15 @@ final class ProcessProfiles {
     private func fingerprint() -> [[UInt8]] {
         lock.lock()
         defer { lock.unlock() }
-        let sizes = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted().map { name -> [UInt8] in
-            let size = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? Int) ?? 0
-            return withUnsafeBytes(of: (size ?? 0).littleEndian) { Array($0) }
+        // The files' contents, not only their sizes: a process's first raw profile is not matched to a binary yet, and
+        // its counters change without the file growing.
+        let contents = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted().map { name -> [UInt8] in
+            let data = (try? Data(contentsOf: folder.appendingPathComponent(name), options: .mappedIfSafe)) ?? Data()
+            // Every byte counts: `Data`'s own hash only looks at the first few.
+            let checksum = data.reduce(into: UInt64(14_695_981_039_346_656_037)) { $0 = ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+            return withUnsafeBytes(of: checksum) { Array($0) } + withUnsafeBytes(of: data.count) { Array($0) }
         }
-        return sizes + binaries.values.map { $0.counts() }
+        return contents + binaries.values.map { $0.counts() }
     }
 
     /// The binary that `profile` is from, with its coverage map, or nil when no binary in the build folders is.

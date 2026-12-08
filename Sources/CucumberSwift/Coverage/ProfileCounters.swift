@@ -193,6 +193,9 @@ struct ProfileCounters {
 
         /// The copied counters, one array of bytes for each binary.
         var countsForTesting: [[UInt8]] { counts }
+
+        /// The number of binaries it has counters of.
+        var binaryCount: Int { counts.count }
     }
 
     enum WriteError: Error, Equatable {
@@ -362,10 +365,22 @@ struct ProfileCounters {
     /// binary whose counters changed size. A binary added since `snapshot`, from a process that the tests
     /// launched, gained all its counts.
     func differences(since snapshot: Snapshot) -> [[UInt8]] {
-        binaries.enumerated().map { index, binary in
-            let now = binary.counts()
-            guard index < snapshot.counts.count else { return now }
-            let before = snapshot.counts[index]
+        advance(since: snapshot).gain
+    }
+
+    /// What each binary's counters gained since `snapshot`, as ``differences(since:)`` returns it, and the counters
+    /// that it was worked out from, from one reading. The next interval starts from that reading, so that a counter
+    /// that changes while this one is worked out counts toward exactly one of the two.
+    func advance(since snapshot: Snapshot) -> (gain: [[UInt8]], end: Snapshot) {
+        let end = self.snapshot()
+        return (differences(from: snapshot, to: end), end)
+    }
+
+    /// What each binary's counters gained between two snapshots, as ``differences(since:)`` returns it.
+    func differences(from start: Snapshot, to end: Snapshot) -> [[UInt8]] {
+        end.counts.enumerated().map { index, now -> [UInt8] in
+            guard index < start.counts.count else { return now }
+            let before = start.counts[index]
             return now.count == before.count ? Self.difference(now, minus: before) : []
         }
     }

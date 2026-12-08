@@ -35,6 +35,14 @@ final class GreeterHost {
         try process.run()
     }
 
+    /// Returns once the host has finished the work it queued with a `later:` line, or after 5 seconds.
+    func waitForQueuedWork() {
+        let deadline = Date().addingTimeInterval(5)
+        while send("pending") != "0", Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+
     /// Sends `line` to the host, and returns its reply.
     func send(_ line: String) -> String {
         input.fileHandleForWriting.write(Data((line + "\n").utf8))
@@ -68,11 +76,15 @@ extension Cucumber: @retroactive StepImplementation {
             World.reply = GreeterHost.running?.send(try match.first(\.string)) ?? ""
         }
         When("I wait {int} milliseconds") { match, _ in
-            Thread.sleep(forTimeInterval: Double(try match.first(\.int)) / 1000)
+            Thread.sleep(forTimeInterval: Double(try match.first(\.int)) / 1_000)
+            GreeterHost.running?.waitForQueuedWork()
         }
         AfterScenario { scenario in
             // Keeps the scenario open after its last step, as an app's animation does, so the host's work comes after the step.
-            if scenario.tags.contains("pause") { Thread.sleep(forTimeInterval: 0.4) }
+            if scenario.tags.contains("pause") {
+                Thread.sleep(forTimeInterval: 0.4)
+                GreeterHost.running?.waitForQueuedWork()
+            }
         }
         Then("the reply is {string}") { match, _ in
             XCTAssertEqual(World.reply, try match.first(\.string))

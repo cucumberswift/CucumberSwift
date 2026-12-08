@@ -223,8 +223,10 @@ final class ProcessProfilesTests: XCTestCase {
         let read = processes.readNewBinaries()
 
         XCTAssertEqual(read.map(\.path), [binary.path])
-        XCTAssertEqual(read.first?.counts(), counts(binary, each: 3))
-        XCTAssertEqual(processes.problems, [])
+        // The first launch's counts are from before the binary was found, so only the later launch's count.
+        XCTAssertEqual(read.first?.counts(), counts(binary, each: 2))
+        XCTAssertEqual(processes.problems.count, 1)
+        XCTAssertTrue(processes.problems[0].contains("before CucumberSwift found its binary"))
         XCTAssertEqual(processes.readNewBinaries().count, 0)
     }
 
@@ -247,6 +249,31 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertTrue(zip(words(sum), words(before)).allSatisfy { $0 >= $1 + 5 })
         let files = try counters.writeProfiles(named: "S", in: folder, counts: [sum])
         XCTAssertEqual(files.count, 1)
+    }
+
+    func testABinaryLoadedHereAndInAProcessMergesAsOneBinaryWithTheRegionsOfBoth() throws {
+        let binary = try testBundle()
+        var settings = CoverageSettings()
+        settings.sources = ["ProcessProfilesTests.swift"]
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: [binary]), settings: settings, runID: "run")
+        let environment = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        recorder.scenarioStarted()
+        recorder.stepStarted()
+        // The process runs every region of the binary, which the test process also has loaded.
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
+        try continuousProfile(of: binary, counts: counts(binary, each: 1)).write(to: file)
+        recorder.stepFinished(line: 9, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Greet", tags: [], group: "9"))
+        let manifest = recorder.manifest
+        try XCTUnwrap(recorder.writeManifest())
+
+        let runs = try CoverageMerge.read([folder.appendingPathComponent("run-run")])
+        let merged = try CoverageMerge(runs: runs)
+
+        XCTAssertEqual(merged.scenarios.count, 1)
+        XCTAssertEqual(merged.code.functions.count, recorder.functions.count)
+        XCTAssertEqual(merged.scenarios.first.map { $0.scenario.regions.sorted() }, manifest.scenarios.first?.coverage?.regions)
+        XCTAssertFalse(merged.scenarios.first?.scenario.regions.isEmpty ?? true)
     }
 
     func testAStepThatRegistersAProcessAfterItStartedHasItsCodeInItsRegions() throws {
@@ -276,6 +303,24 @@ final class ProcessProfilesTests: XCTestCase {
         recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Early", tags: [], group: "9"))
         // A later scenario launches the process, so that the run has code.
         recorder.scenarioStarted()
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
+        try continuousProfile(of: binary, counts: binary.counts()).write(to: file)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 12, name: "Late", tags: [], group: "13"))
+
+        let scenarios = recorder.manifest.scenarios
+        XCTAssertEqual(scenarios.map(\.name), ["Early", "Late"])
+        XCTAssertEqual(scenarios.first?.coverage?.regions, [])
+        XCTAssertEqual(scenarios.first?.coverage?.group, "9")
+    }
+
+    func testAScenarioThatFinishedBeforeAnyProcessWasRegisteredHasEmptyCoverageOnceOneIs() throws {
+        let binary = try testBundle()
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), runID: "run")
+        recorder.scenarioStarted()
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Early", tags: [], group: "9"))
+        // A later scenario registers the process, and finds its code.
+        recorder.scenarioStarted()
+        let environment = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
         let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
         try continuousProfile(of: binary, counts: binary.counts()).write(to: file)
         recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 12, name: "Late", tags: [], group: "13"))
@@ -377,9 +422,9 @@ final class ProcessProfilesTests: XCTestCase {
         try Data().write(to: file)
         let running = expectation(description: "stopped")
         let keepGrowing = DispatchQueue(label: "grow")
-        var stop = false
+        let stop = StopFlag()
         keepGrowing.async {
-            while !stop, let handle = try? FileHandle(forWritingTo: file) {
+            while !stop.isSet, let handle = try? FileHandle(forWritingTo: file) {
                 handle.seekToEndOfFile()
                 handle.write(Data([1]))
                 handle.closeFile()
@@ -390,10 +435,47 @@ final class ProcessProfilesTests: XCTestCase {
         let start = Date()
         processes.settle(quiet: 0.05, interval: 0.01, limit: 0.3)
         let elapsed = Date().timeIntervalSince(start)
-        stop = true
+        stop.set()
         wait(for: [running], timeout: 5)
         XCTAssertGreaterThanOrEqual(elapsed, 0.3)
         XCTAssertLessThan(elapsed, 2)
+    }
+
+    func testSettlingWaitsForCountersOfAProfileThatMatchedNoBinaryYet() throws {
+        let processes = ProcessProfiles(folder: folder)
+        let file = folder.appendingPathComponent("App-1.profraw")
+        try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
+        // The file keeps its size, and a counter in it changes 0.2 seconds from now.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+            if let handle = try? FileHandle(forUpdating: file) {
+                handle.seek(toFileOffset: 200)
+                handle.write(Data([9]))
+                handle.closeFile()
+            }
+        }
+        let start = Date()
+        processes.settle(quiet: 0.35, interval: 0.01, limit: 2)
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 0.5)
+    }
+
+    func testCodeAProcessRanBeforeItsBinaryWasFoundIsNotCountedTowardALaterInterval() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let file = processes.folder.appendingPathComponent("App-1.profraw")
+        let names: [UInt8] = [1, 2, 3, 4]
+        // The process has counted 5 before any folder has its binary.
+        try fakeProfile(names: names, counter: 5).write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        try writeExecutable(machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names)]), named: "App")
+        processes.search([folder])
+        let binary = try XCTUnwrap(processes.readNewBinaries().first)
+
+        // What it counted before then belongs to no interval that is open now, and the run says so.
+        XCTAssertEqual(binary.counts(), [UInt8](repeating: 0, count: 8))
+        XCTAssertTrue(processes.problems.contains { $0.contains("before CucumberSwift found its binary") })
+        // What it counts afterwards does.
+        try fakeProfile(names: names, counter: 6).write(to: file)
+        XCTAssertEqual(binary.counts(), [1, 0, 0, 0, 0, 0, 0, 0])
     }
 
     func testAProcessThatIsQuietIsReadAfterTheQuietTime() throws {
@@ -431,10 +513,10 @@ final class ProcessProfilesTests: XCTestCase {
     // MARK: - Files the runtime is still writing, and binaries CucumberSwift can't read
 
     /// A profile of a binary with `names`, as a process writes it.
-    private func fakeProfile(names: [UInt8], version: UInt64 = ProfileCounters.supportedVersion) -> Data {
+    private func fakeProfile(names: [UInt8], version: UInt64 = ProfileCounters.supportedVersion, counter: UInt8 = 0) -> Data {
         ProfileCounters.Binary.rawProfile(version: version,
                                           data: [UInt8](repeating: 0, count: 64),
-                                          counters: [UInt8](repeating: 0, count: 8),
+                                          counters: [counter, 0, 0, 0, 0, 0, 0, 0],
                                           bitmap: [],
                                           names: names,
                                           countersDelta: 64,
@@ -491,14 +573,16 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertEqual(processes.problems.count, 1)
     }
 
-    func testAFileThatCantBeOpenedIsLeftOut() throws {
+    func testAFileThatCantBeOpenedIsReported() throws {
         let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
         try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
         let file = processes.folder.appendingPathComponent("App-1.profraw")
         try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
         XCTAssertEqual(processes.readNewBinaries().count, 0)
-        XCTAssertEqual(processes.problems, [])
+        XCTAssertEqual(processes.problems.count, 1)
+        XCTAssertTrue(processes.problems[0].contains("App-1.profraw"))
+        XCTAssertTrue(processes.problems[0].contains("can't be read"))
     }
 
     func testAProfileOfAnotherFormatVersionIsAProblem() throws {
@@ -611,5 +695,23 @@ final class ProcessProfilesTests: XCTestCase {
         }
         let found = MachFile.candidates(in: [folder, folder.appendingPathComponent("nowhere")]).map(\.lastPathComponent)
         XCTAssertEqual(found, ["App"])
+    }
+}
+
+/// A flag that one thread sets and another reads.
+private final class StopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func set() {
+        lock.lock()
+        value = true
+        lock.unlock()
     }
 }
