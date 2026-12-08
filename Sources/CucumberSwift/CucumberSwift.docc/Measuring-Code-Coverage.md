@@ -184,7 +184,7 @@ The environment sets `LLVM_PROFILE_FILE` to a file in the run's `processes` fold
 
 CucumberSwift finds the process's binaries in the folder that contains the test bundle, and in the folders where Xcode builds the products. Pass any other folder to `binariesIn:`. A binary that isn't in those folders isn't measured, and the run prints a line at its end with the folders it searched.
 
-The scores, the warnings, the files and `cucumberswift-cli coverage merge` include the process's code in the same way as the test process's code. A step's code is the code that the process ran between the step's start and its end. A UI step can return before the app finishes the work that the step started. That work then counts toward the next step, or toward the next scenario after a scenario's last step.
+The scores, the warnings, the files and `cucumberswift-cli coverage merge` include the process's code in the same way as the test process's code. A step's code is the code that the process ran between the step's start and its end. A UI step can return before the app finishes the work that the step started. CucumberSwift reads the process's counters when each step starts. What the counters gained since the previous step ended counts toward that previous step, and toward its scenario. The same holds for a scenario's last step: the work the process does before the next scenario starts counts toward that scenario. After a feature's last scenario, CucumberSwift waits until the process's counters have not changed for 0.1 seconds, and for at most 1 second, and then reads them. That work counts toward the last scenario.
 
 ## Choose where the files go
 

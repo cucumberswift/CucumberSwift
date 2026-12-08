@@ -350,6 +350,12 @@ struct ProfileCounters {
         Snapshot(counts: binaries.map { $0.counts() })
     }
 
+    /// `base`, with the counters now of each binary added since it. The binaries that `base` has keep its counters, so
+    /// that what they gained after it counts toward the interval that starts with it.
+    func snapshot(extending base: Snapshot) -> Snapshot {
+        Snapshot(counts: base.counts + binaries.dropFirst(base.counts.count).map { $0.counts() })
+    }
+
     /// Writes what each binary's counters gained since `snapshot`, as one `.profraw` file for each binary,
     /// named `<name>-<binary file name>.profraw`, in `folder`. Returns the files' names.
     ///

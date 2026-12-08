@@ -310,8 +310,9 @@ final class CoverageRecorder {
         flushPending(settles: false)
         let flushed = flushedAt
         readProcesses()
-        // The reading that ended the scenario before this one starts this one, unless a binary was added since.
-        snapshot = problem == nil ? (flushed.flatMap { $0.binaryCount == counters.binaries.count ? $0 : nil } ?? counters.snapshot()) : nil
+        // The reading that ended the scenario before this one starts this one. A binary found since has the counters
+        // that it has now.
+        snapshot = problem == nil ? (flushed.map(counters.snapshot(extending:)) ?? counters.snapshot()) : nil
         backgroundCounts = nil
         stepSnapshot = nil
         stepRuns = []

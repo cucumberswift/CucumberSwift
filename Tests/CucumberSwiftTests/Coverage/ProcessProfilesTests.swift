@@ -502,22 +502,37 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertLessThan(elapsed, 2)
     }
 
-    func testSettlingWaitsForCountersOfAProfileThatMatchedNoBinaryYet() throws {
+    func testSettlingSeesCountersOfAProfileThatMatchedNoBinaryYet() throws {
         let processes = ProcessProfiles(folder: folder)
         let file = folder.appendingPathComponent("App-1.profraw")
         try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
-        let start = Date()
-        // The file keeps its size, and a counter in it changes right after the first reading. Settling then sees a
-        // change at its first poll, 0.2 seconds in, and ends 0.5 seconds after that. Without seeing the change, it
-        // would end at 0.6 seconds.
-        processes.settle(quiet: 0.5, interval: 0.2, limit: 4) {
-            if let handle = try? FileHandle(forUpdating: file) {
-                handle.seek(toFileOffset: 200)
-                handle.write(Data([9]))
-                handle.closeFile()
+        // The file keeps its size, and a counter in it changes right after the first reading.
+        var writeError: Error?
+        let saw = processes.settle(quiet: 0.05, interval: 0.01, limit: 2) {
+            do {
+                let handle = try FileHandle(forUpdating: file)
+                try handle.seek(toOffset: 200)
+                try handle.write(contentsOf: Data([9]))
+                try handle.close()
+            } catch {
+                writeError = error
             }
         }
-        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 0.7)
+        XCTAssertNil(writeError)
+        XCTAssertTrue(saw)
+        // With nothing changing, it sees no change.
+        XCTAssertFalse(processes.settle(quiet: 0.05, interval: 0.01, limit: 2))
+    }
+
+    func testASnapshotExtendingAnotherKeepsItsCounters() throws {
+        let binary = try testBundle()
+        let counters = ProfileCounters(binaries: [binary])
+        let base = counters.snapshot()
+        // The counters of the test process keep growing while it runs.
+        _ = Self.greeting(for: "Ann")
+        let extended = counters.snapshot(extending: base)
+        XCTAssertEqual(extended.countsForTesting, base.countsForTesting)
+        XCTAssertNotEqual(counters.snapshot().countsForTesting, base.countsForTesting)
     }
 
     func testCodeAProcessRanBeforeItsBinaryWasFoundIsNotCountedTowardALaterScenario() throws {

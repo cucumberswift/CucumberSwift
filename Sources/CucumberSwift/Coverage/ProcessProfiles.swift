@@ -362,23 +362,27 @@ final class ProcessProfiles {
     /// the work then counts toward that step and its scenario, not the next one. A process that never stops counting,
     /// such as one with a timer, is read at `limit`. Work that starts later than `quiet` after the step still counts
     /// toward whatever is reading when it happens. `afterFirstReading` runs once, after the first reading of the
-    /// counters, which lets a test change them at a known moment.
+    /// counters, which lets a test change them at a known moment. Returns whether it saw the counters change.
+    @discardableResult
     func settle(quiet: TimeInterval = 0.1,
                 interval: TimeInterval = 0.02,
                 limit: TimeInterval = 1,
-                afterFirstReading: () -> Void = {}) {
+                afterFirstReading: () -> Void = {}) -> Bool {
         let deadline = Date().addingTimeInterval(limit)
         var last = fingerprint()
         afterFirstReading()
         var changed = Date()
+        var sawChange = false
         while Date() < deadline, Date().timeIntervalSince(changed) < quiet {
             Thread.sleep(forTimeInterval: interval)
             let now = fingerprint()
             if now != last {
                 last = now
                 changed = Date()
+                sawChange = true
             }
         }
+        return sawChange
     }
 
     /// The sizes of the processes' files and the counters of the binaries read so far, which change when a process
