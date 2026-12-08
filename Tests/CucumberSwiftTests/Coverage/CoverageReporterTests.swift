@@ -114,6 +114,11 @@ final class CoverageReporterTests: XCTestCase {
         let lines = [Int(first.location.line), Int(second.location.line)]
         XCTAssertNotEqual(lines[0], lines[1])
         XCTAssertEqual(issues.compactMap(\.featureLine), lines, "\(issues)")
+        // Each feature is scored on its own scenario, not on both of them.
+        let records = try XCTUnwrap(reporter.recorder?.manifest.features)
+        XCTAssertEqual(records.map(\.featureName), ["First", "Second"])
+        XCTAssertEqual(records.map(\.line), lines)
+        XCTAssertEqual(records.map(\.scores.scenarios.count), [1, 1])
     }
 
     func testTheReporterLeavesTheBackgroundsStepsOutOfTheRedundantSteps() throws {
