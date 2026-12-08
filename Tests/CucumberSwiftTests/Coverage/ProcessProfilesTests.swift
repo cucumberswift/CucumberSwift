@@ -510,10 +510,11 @@ final class ProcessProfilesTests: XCTestCase {
         var writeError: Error?
         let saw = processes.settle(quiet: 0.05, interval: 0.01, limit: 2) {
             do {
+                // The earlier calls, which the oldest iOS the package supports also has.
                 let handle = try FileHandle(forUpdating: file)
-                try handle.seek(toOffset: 200)
-                try handle.write(contentsOf: Data([9]))
-                try handle.close()
+                handle.seek(toFileOffset: 200)
+                handle.write(Data([9]))
+                handle.closeFile()
             } catch {
                 writeError = error
             }

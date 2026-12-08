@@ -42,18 +42,20 @@ final class GreeterHost {
     func waitForQueuedWork() -> Bool {
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline {
-            if send("pending") == "0" { return true }
+            let reply = send("pending", timeout: deadline.timeIntervalSinceNow)
+            if reply == "0", Date() <= deadline { return true }
             Thread.sleep(forTimeInterval: 0.01)
         }
         return false
     }
 
-    /// Sends `line` to the host, and returns its reply, or an empty string if the host doesn't reply within 5 seconds.
-    func send(_ line: String) -> String {
+    /// Sends `line` to the host, and returns its reply, or an empty string if the host doesn't reply within `timeout`
+    /// seconds.
+    func send(_ line: String, timeout: TimeInterval = 5) -> String {
         input.fileHandleForWriting.write(Data((line + "\n").utf8))
         while !buffer.contains(10) {
             var waiting = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
-            guard poll(&waiting, 1, 5_000) > 0 else { break }
+            guard poll(&waiting, 1, Int32(max(0, timeout) * 1_000)) > 0 else { break }
             let read = output.fileHandleForReading.availableData
             if read.isEmpty { break }
             buffer.append(read)
