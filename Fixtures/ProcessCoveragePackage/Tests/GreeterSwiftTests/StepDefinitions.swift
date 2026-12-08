@@ -37,7 +37,8 @@ final class GreeterHost {
     }
 
     /// Returns whether the host finished the work it queued with a `later:` line, within 5 seconds. The host answers
-    /// `pending` from its main thread at once, because its workers run on other threads.
+    /// `pending` from its main thread at once, because its workers run on other threads, and ``send(_:)`` gives up
+    /// on a host that doesn't reply.
     func waitForQueuedWork() -> Bool {
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline {
@@ -47,10 +48,12 @@ final class GreeterHost {
         return false
     }
 
-    /// Sends `line` to the host, and returns its reply.
+    /// Sends `line` to the host, and returns its reply, or an empty string if the host doesn't reply within 5 seconds.
     func send(_ line: String) -> String {
         input.fileHandleForWriting.write(Data((line + "\n").utf8))
         while !buffer.contains(10) {
+            var waiting = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            guard poll(&waiting, 1, 5_000) > 0 else { break }
             let read = output.fileHandleForReading.availableData
             if read.isEmpty { break }
             buffer.append(read)
