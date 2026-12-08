@@ -321,31 +321,40 @@ final class ProcessProfiles {
             incoming += file.readNewProfiles().map { Unmatched(file: file, profile: $0) }
         }
         for (position, item) in incoming.enumerated() {
-            let profile = item.profile
-            var launch = Launch(file: item.file, countersOffset: profile.countersOffset, bitmapOffset: profile.bitmapOffset)
-            if position < retried {
-                // Work the process did before its binary was found belongs to no interval that is still open.
-                launch.counted = item.file.read(at: profile.countersOffset, count: profile.countersSize)
-                if launch.counted?.contains(where: { $0 != 0 }) == true {
-                    note("a process that the tests launched ran code before CucumberSwift found its binary, and that code isn't scored")
-                }
-            }
-            if let binary = binaries[profile.names] {
-                if binary.countersSize == profile.countersSize { binary.launches.append(launch) }
-            } else if !unmatchedNames.contains(profile.names), let binary = binary(of: profile) {
-                binary.launches.append(launch)
-                binaries[profile.names] = binary
-                added.append(binary)
-            } else {
-                unmatchedNames.insert(profile.names)
-                unmatched.append(item)
-            }
+            if let binary = place(item, retried: position < retried) { added.append(binary) }
         }
         if unmatched.isEmpty { problems.removeAll { $0.hasPrefix(Self.missingBinary) } }
         for file in files.values where file.unreadable {
             note("the file \(file.url.lastPathComponent) of a process that the tests launched can't be read, so its code isn't measured")
         }
         return added
+    }
+
+    /// Adds the raw profile in `item` to the binary it is from, and returns that binary if none of the earlier ones was.
+    /// A profile that no binary matches is kept to try again. With `retried`, the profile was kept before, and what the
+    /// process counted until now belongs to no interval that is still open.
+    private func place(_ item: Unmatched, retried: Bool) -> Binary? {
+        let profile = item.profile
+        var launch = Launch(file: item.file, countersOffset: profile.countersOffset, bitmapOffset: profile.bitmapOffset)
+        let known = binaries[profile.names]
+        guard known != nil || !unmatchedNames.contains(profile.names), let binary = known ?? binary(of: profile) else {
+            unmatchedNames.insert(profile.names)
+            unmatched.append(item)
+            return nil
+        }
+        if retried {
+            launch.counted = item.file.read(at: profile.countersOffset, count: profile.countersSize)
+            if launch.counted?.contains(where: { $0 != 0 }) == true {
+                note("a process that the tests launched ran code before CucumberSwift found its binary, and that code isn't scored")
+            }
+        }
+        if known != nil {
+            if binary.countersSize == profile.countersSize { binary.launches.append(launch) }
+            return nil
+        }
+        binary.launches.append(launch)
+        binaries[profile.names] = binary
+        return binary
     }
 
     /// Waits until the processes' counters have not changed for `quiet` seconds, or `limit` seconds have passed.

@@ -13,6 +13,24 @@ import Foundation
 import XCTest
 @testable import CucumberSwift
 
+/// A flag that one thread sets and another reads.
+private final class StopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func set() {
+        lock.lock()
+        value = true
+        lock.unlock()
+    }
+}
+
 private struct FakeSection {
     let segment: String
     let section: String
@@ -695,23 +713,5 @@ final class ProcessProfilesTests: XCTestCase {
         }
         let found = MachFile.candidates(in: [folder, folder.appendingPathComponent("nowhere")]).map(\.lastPathComponent)
         XCTAssertEqual(found, ["App"])
-    }
-}
-
-/// A flag that one thread sets and another reads.
-private final class StopFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-
-    var isSet: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
-    }
-
-    func set() {
-        lock.lock()
-        value = true
-        lock.unlock()
     }
 }
