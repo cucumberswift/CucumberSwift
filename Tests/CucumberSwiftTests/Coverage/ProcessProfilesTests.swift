@@ -13,6 +13,24 @@ import Foundation
 import XCTest
 @testable import CucumberSwift
 
+/// A moment that one thread records and another reads.
+private final class Stamp: @unchecked Sendable {
+    private let lock = NSLock()
+    private var date: Date?
+
+    var value: Date? {
+        lock.lock()
+        defer { lock.unlock() }
+        return date
+    }
+
+    func set(_ new: Date) {
+        lock.lock()
+        date = new
+        lock.unlock()
+    }
+}
+
 /// A flag that one thread sets and another reads.
 private final class StopFlag: @unchecked Sendable {
     private let lock = NSLock()
@@ -463,17 +481,25 @@ final class ProcessProfilesTests: XCTestCase {
         let processes = ProcessProfiles(folder: folder)
         let file = folder.appendingPathComponent("App-1.profraw")
         try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
-        // The file keeps its size, and a counter in it changes 0.2 seconds from now.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+        // The file keeps its size, and a counter in it changes shortly after settling starts.
+        let written = expectation(description: "written")
+        let wroteAt = Stamp()
+        DispatchQueue.global().async {
+            Thread.sleep(forTimeInterval: 0.1)
             if let handle = try? FileHandle(forUpdating: file) {
                 handle.seek(toFileOffset: 200)
                 handle.write(Data([9]))
                 handle.closeFile()
             }
+            wroteAt.set(Date())
+            written.fulfill()
         }
-        let start = Date()
-        processes.settle(quiet: 0.35, interval: 0.01, limit: 2)
-        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 0.5)
+        processes.settle(quiet: 1, interval: 0.01, limit: 4)
+        let settledAt = Date()
+        wait(for: [written], timeout: 5)
+        // Settling saw the change, so it ended a quiet time after the write, not after its own start.
+        let wrote = try XCTUnwrap(wroteAt.value)
+        XCTAssertGreaterThanOrEqual(settledAt.timeIntervalSince(wrote), 0.95)
     }
 
     func testCodeAProcessRanBeforeItsBinaryWasFoundIsNotCountedTowardALaterInterval() throws {

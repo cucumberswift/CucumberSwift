@@ -63,6 +63,7 @@ int main(int argc, char **argv) {
         if (strncmp(line, "later:", 6) == 0) {
             char *rest = NULL;
             long milliseconds = strtol(line + 6, &rest, 10);
+            int queued = 0;
             if (rest != NULL && *rest == ':') {
                 job *work = malloc(sizeof(job));
                 work->delay = milliseconds;
@@ -71,13 +72,14 @@ int main(int argc, char **argv) {
                 pthread_t thread;
                 if (pthread_create(&thread, NULL, later, work) == 0) {
                     pthread_detach(thread);
+                    queued = 1;
                 } else {
                     atomic_fetch_sub(&outstanding, 1);
                     free(work->line);
                     free(work);
                 }
             }
-            printf("queued\n");
+            printf(queued ? "queued\n" : "not queued\n");
             fflush(stdout);
             continue;
         }
