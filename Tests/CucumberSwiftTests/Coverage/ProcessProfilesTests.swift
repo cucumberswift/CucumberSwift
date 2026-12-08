@@ -286,6 +286,123 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertEqual(scenarios.first?.coverage?.group, "9")
     }
 
+    func testSettlingWaitsForWorkAProcessDoesAfterAStepReturned() throws {
+        let binary = try testBundle()
+        let processes = ProcessProfiles(folder: folder)
+        processes.search([URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        let file = folder.appendingPathComponent("App-1.profraw")
+        let profile = continuousProfile(of: binary, counts: counts(binary, each: 0))
+        try profile.write(to: file)
+        // The process has run nothing when the step returns.
+        let read = try XCTUnwrap(processes.readNewBinaries().first)
+        XCTAssertEqual(read.counts(), counts(binary, each: 0))
+        // It then works for a while, as an app does after a UI step.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.04) {
+            if let handle = try? FileHandle(forWritingTo: file) {
+                handle.seek(toFileOffset: UInt64(self.countersOffset(in: profile)))
+                handle.write(Data(self.counts(binary, each: 7)))
+                handle.closeFile()
+            }
+        }
+        processes.settle()
+        XCTAssertEqual(read.counts(), counts(binary, each: 7))
+    }
+
+    /// A recorder with a process whose counters the test sets, started on a first step that has run nothing yet.
+    private func recorderWithAProcessThatHasRun(nothing binary: ProfileCounters.Binary,
+                                                counted setCounts: inout (([UInt8]) -> Void)) throws -> CoverageRecorder {
+        var settings = CoverageSettings()
+        settings.sources = ["ProcessProfilesTests.swift"]
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), settings: settings, runID: "run")
+        let environment = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
+        let profile = continuousProfile(of: binary, counts: counts(binary, each: 0))
+        try profile.write(to: file)
+        let offset = countersOffset(in: profile)
+        setCounts = { bytes in
+            guard let handle = try? FileHandle(forWritingTo: file) else { return }
+            handle.seek(toFileOffset: UInt64(offset))
+            handle.write(Data(bytes))
+            handle.closeFile()
+        }
+        return recorder
+    }
+
+    func testWorkAProcessDoesBetweenTwoStepsCountsTowardTheEarlierStep() throws {
+        let binary = try testBundle()
+        var setCounts: ([UInt8]) -> Void = { _ in }
+        let recorder = try recorderWithAProcessThatHasRun(nothing: binary, counted: &setCounts)
+        recorder.scenarioStarted()
+        recorder.stepStarted()
+        recorder.stepFinished(line: 9, isBackground: false)
+        // The step has returned. The process then works, long before the next step starts.
+        _ = Self.greeting(for: "Ann")
+        setCounts(binary.counts())
+        recorder.stepStarted()
+        recorder.stepFinished(line: 10, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Greet", tags: [], group: "9"))
+
+        let steps = try XCTUnwrap(recorder.manifest.scenarios.first?.coverage?.steps)
+        XCTAssertEqual(steps.map(\.line), [9, 10])
+        XCTAssertFalse(steps[0].regions.isEmpty)
+        XCTAssertTrue(steps[1].regions.isEmpty)
+    }
+
+    func testWorkAProcessDoesAfterTheLastStepCountsTowardTheScenarioWhenTheNextOneStarts() throws {
+        let binary = try testBundle()
+        var setCounts: ([UInt8]) -> Void = { _ in }
+        let recorder = try recorderWithAProcessThatHasRun(nothing: binary, counted: &setCounts)
+        recorder.scenarioStarted()
+        recorder.stepStarted()
+        recorder.stepFinished(line: 9, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "First", tags: [], group: "9"))
+        // The process works after the scenario finished, and before the next one starts.
+        _ = Self.greeting(for: "Ann")
+        setCounts(binary.counts())
+        recorder.scenarioStarted()
+        recorder.stepStarted()
+        recorder.stepFinished(line: 14, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 13, name: "Second", tags: [], group: "15"))
+
+        let scenarios = recorder.manifest.scenarios
+        XCTAssertEqual(scenarios.map(\.name), ["First", "Second"])
+        XCTAssertFalse(scenarios[0].coverage?.regions.isEmpty ?? true)
+        XCTAssertFalse(scenarios[0].coverage?.steps.first?.regions.isEmpty ?? true)
+        XCTAssertTrue(scenarios[1].coverage?.regions.isEmpty ?? false)
+    }
+
+    func testAProcessThatNeverStopsCountingIsReadAtTheLimit() throws {
+        let processes = ProcessProfiles(folder: folder)
+        let file = folder.appendingPathComponent("App-1.profraw")
+        try Data().write(to: file)
+        let running = expectation(description: "stopped")
+        let keepGrowing = DispatchQueue(label: "grow")
+        var stop = false
+        keepGrowing.async {
+            while !stop, let handle = try? FileHandle(forWritingTo: file) {
+                handle.seekToEndOfFile()
+                handle.write(Data([1]))
+                handle.closeFile()
+                Thread.sleep(forTimeInterval: 0.005)
+            }
+            running.fulfill()
+        }
+        let start = Date()
+        processes.settle(quiet: 0.05, interval: 0.01, limit: 0.3)
+        let elapsed = Date().timeIntervalSince(start)
+        stop = true
+        wait(for: [running], timeout: 5)
+        XCTAssertGreaterThanOrEqual(elapsed, 0.3)
+        XCTAssertLessThan(elapsed, 2)
+    }
+
+    func testAProcessThatIsQuietIsReadAfterTheQuietTime() throws {
+        let processes = ProcessProfiles(folder: folder)
+        let start = Date()
+        processes.settle(quiet: 0.05, interval: 0.01, limit: 5)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+    }
+
     func testTheProcessEnvironmentStartsTheRecorderBeforeTheFirstScenarioAndItsProblemsArePrinted() throws {
         var lines = [String]()
         let reporter = CoverageReporter(isEnabled: { true },

@@ -67,6 +67,9 @@ extension Cucumber: @retroactive StepImplementation {
         When("I greet {string}") { match, _ in
             World.reply = GreeterHost.running?.send(try match.first(\.string)) ?? ""
         }
+        When("I wait {int} milliseconds") { match, _ in
+            Thread.sleep(forTimeInterval: Double(try match.first(\.int)) / 1000)
+        }
         Then("the reply is {string}") { match, _ in
             XCTAssertEqual(World.reply, try match.first(\.string))
         }

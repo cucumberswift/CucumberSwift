@@ -303,6 +303,12 @@ struct ProfileCounters {
         self.processes = processes
     }
 
+    /// Waits until the processes the tests launched have stopped counting, as ``ProcessProfiles/settle(quiet:interval:limit:)``
+    /// does. Does nothing without processes.
+    func settleProcesses() {
+        processes?.settle()
+    }
+
     /// Adds the binaries that the processes the tests launched have loaded since the last call, and returns their
     /// indices in ``binaries``. A binary that several processes load, or one process loads again after a relaunch, is
     /// one binary, whose counters are the sum of its counters in each.

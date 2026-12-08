@@ -4,7 +4,7 @@ A plugin, `GreeterPlugin`, built with code coverage, and a host, `GreeterHost`, 
 the plugin and passes each line of its standard input to it. `GreeterXCTests` tests the plugin with CucumberSwift
 and XCTest, and `GreeterSwiftTests` with Swift Testing. Both run the same `Greeting` feature: its Background
 launches the host once, with the environment that `Cucumber.coverageEnvironment(forProcess:)` returns, and every
-scenario sends it lines (#632). Two of its three scenarios run the same code, so one is redundant.
+scenario sends it lines (#632). Two of its first three scenarios run the same code, so one is redundant. The last three send a line that the host works on 30 ms, 200 ms and 1 s after it replies, as an app does after a UI step returns. Each scenario then waits until after that time, so the work comes between two steps, and the scores credit it to the scenario.
 
 `mise run test-fixtures` runs it with `--enable-code-coverage` (`swift-test-arguments`), and `expected-output`
 lists the lines that show each runner scored the plugin's code, which ran only in the host, and left the

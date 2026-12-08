@@ -22,6 +22,12 @@ func greeting(for name: String) -> String {
     if name.isEmpty {
         return "Hello, world!"
     }
+    if name.hasPrefix("Prof ") {
+        return "Hello, professor!"
+    }
+    if name.hasPrefix("Dr ") {
+        return "Hello, doctor!"
+    }
     if name.count > 20 {
         return "Hello, friend!"
     }

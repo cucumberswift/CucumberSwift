@@ -6,6 +6,7 @@
 //  uses neither XCTest nor Swift Testing.
 //
 
+// swiftlint:disable file_length
 import Foundation
 
 /// A raw profile that a process's profile runtime wrote, in continuous mode, as part of a file.
@@ -330,6 +331,37 @@ final class ProcessProfiles {
             note("the file \(file.url.lastPathComponent) of a process that the tests launched can't be read, so its code isn't measured")
         }
         return added
+    }
+
+    /// Waits until the processes' counters have not changed for `quiet` seconds, or `limit` seconds have passed.
+    /// A process can keep working after the step that started the work returns, as an app does after a UI step, and
+    /// the work then counts toward that step and its scenario, not the next one. A process that never stops counting,
+    /// such as one with a timer, is read at `limit`. Work that starts later than `quiet` after the step still counts
+    /// toward whatever is reading when it happens.
+    func settle(quiet: TimeInterval = 0.1, interval: TimeInterval = 0.02, limit: TimeInterval = 1) {
+        let deadline = Date().addingTimeInterval(limit)
+        var last = fingerprint()
+        var changed = Date()
+        while Date() < deadline, Date().timeIntervalSince(changed) < quiet {
+            Thread.sleep(forTimeInterval: interval)
+            let now = fingerprint()
+            if now != last {
+                last = now
+                changed = Date()
+            }
+        }
+    }
+
+    /// The sizes of the processes' files and the counters of the binaries read so far, which change when a process
+    /// does work or loads a binary.
+    private func fingerprint() -> [[UInt8]] {
+        lock.lock()
+        defer { lock.unlock() }
+        let sizes = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted().map { name -> [UInt8] in
+            let size = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? Int) ?? 0
+            return withUnsafeBytes(of: (size ?? 0).littleEndian) { Array($0) }
+        }
+        return sizes + binaries.values.map { $0.counts() }
     }
 
     /// The binary that `profile` is from, with its coverage map, or nil when no binary in the build folders is.

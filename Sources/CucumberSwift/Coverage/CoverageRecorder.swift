@@ -6,6 +6,7 @@
 //  coverage reporter calls it with plain values, so it uses neither runner's types.
 //
 
+// swiftlint:disable file_length
 import Foundation
 
 /// Writes each scenario's code coverage to a file, and a manifest of the scenarios that ran, for
@@ -40,6 +41,16 @@ final class CoverageRecorder {
         var issueFile: URL?
     }
 
+    /// A scenario that finished, until its processes' work that follows its last step is counted.
+    private struct PendingScenario {
+        let finished: FinishedScenario
+        let snapshot: ProfileCounters.Snapshot
+        let backgroundCounts: [[UInt8]]?
+        var stepRuns: [CoverageScores.StepRun]
+        /// The counters when its last step ended.
+        let lastStepEnd: ProfileCounters.Snapshot?
+    }
+
     /// How long before a run starts the runs it deletes with `removesEarlierRuns` started, at least. The
     /// workers of one parallel run start seconds apart, so none deletes another's folder.
     static let earlierRunAge: TimeInterval = 60 * 60
@@ -59,6 +70,9 @@ final class CoverageRecorder {
     private var stepSnapshot: ProfileCounters.Snapshot?
     /// The regions each of the running scenario's steps after its Background ran.
     private var stepRuns = [CoverageScores.StepRun]()
+    /// The counters when the running scenario's last step ended, with processes.
+    private var lastStepEnd: ProfileCounters.Snapshot?
+    private var pending: PendingScenario?
     private var scenarios = [ScenarioRecord]()
     private var features = [FeatureRecord]()
     private var problem: String?
@@ -75,6 +89,7 @@ final class CoverageRecorder {
     private var featureScenarios = [String: [(rule: ScenarioRule?, scenario: CoverageScores.Scenario)]]()
 
     var manifest: Manifest {
+        flushPending(settles: true)
         let problem = self.problem ?? noBinaryProblem
         return Manifest(
             run: runID,
@@ -269,15 +284,25 @@ final class CoverageRecorder {
     }
 
     func scenarioStarted() {
+        // The scenario that finished before this one gets the work its processes did since, as the counters now are.
+        flushPending(settles: false)
         readProcesses()
         snapshot = problem == nil ? counters.snapshot() : nil
         backgroundCounts = nil
         stepSnapshot = nil
         stepRuns = []
+        lastStepEnd = nil
     }
 
     func stepStarted() {
         readProcesses()
+        // A process can keep working after the step that started the work returns. Nothing else runs between two
+        // steps, so what the counters gained since the previous step ended counts toward that step.
+        if let end = lastStepEnd, let last = stepRuns.last, code != nil {
+            stepRuns[stepRuns.count - 1] = CoverageScores.StepRun(line: last.line,
+                                                                  regions: last.regions.union(regions(ran: counters.differences(since: end))))
+        }
+        lastStepEnd = nil
         // Always, because a step can launch a process, and so add the code to measure, while it runs: the process's
         // counters then count as gained since this snapshot, which has none of them.
         stepSnapshot = problem == nil ? counters.snapshot() : nil
@@ -290,6 +315,7 @@ final class CoverageRecorder {
         guard !isBackground else { return }
         readProcesses()
         stepRuns.append(CoverageScores.StepRun(line: line, regions: regions(ran: counters.differences(since: snapshot))))
+        lastStepEnd = processes == nil ? nil : counters.snapshot()
     }
 
     /// Notes the code the running scenario ran so far: its Background steps, which have just finished.
@@ -300,24 +326,47 @@ final class CoverageRecorder {
         backgroundCounts = counters.differences(since: snapshot)
     }
 
-    /// Writes what the scenario covered, and keeps it for its feature's scores. A scenario is named after
-    /// its position in the run and its line, such as `S0003-L12`, so that its files sort in the order the
-    /// scenarios ran.
+    /// Notes that the scenario finished. With processes, the scenario is written at the next boundary, so that the
+    /// work its processes do after its last step counts toward it: see ``flushPending(settles:)``.
     func scenarioFinished(_ finished: FinishedScenario) {
         guard let snapshot, problem == nil else { return }
         self.snapshot = nil
+        pending = PendingScenario(finished: finished,
+                                  snapshot: snapshot,
+                                  backgroundCounts: backgroundCounts,
+                                  stepRuns: stepRuns,
+                                  lastStepEnd: lastStepEnd)
+        lastStepEnd = nil
+        if processes == nil { flushPending(settles: false) }
+    }
+
+    /// Writes what the finished scenario covered, and keeps it for its feature's scores. The work its processes did
+    /// since its last step ended counts toward that step and the scenario. A scenario is named after its position in
+    /// the run and its line, such as `S0003-L12`, so that its files sort in the order the scenarios ran.
+    ///
+    /// The next scenario starting is the boundary. With `settles`, which is for the end of a feature or the run,
+    /// when no scenario follows, it first waits for the processes' counters to stop changing.
+    private func flushPending(settles: Bool) {
+        guard var scenario = pending else { return }
+        pending = nil
+        if settles { counters.settleProcesses() }
         readProcesses()
+        if let end = scenario.lastStepEnd, let last = scenario.stepRuns.last, code != nil {
+            scenario.stepRuns[scenario.stepRuns.count - 1] = CoverageScores.StepRun(
+                line: last.line, regions: last.regions.union(regions(ran: counters.differences(since: end))))
+        }
+        let finished = scenario.finished
         let fileName = String(format: "S%04d-L%d", scenarios.count + 1, finished.line)
-        let counts = counters.differences(since: snapshot)
-        let scenario = code.map { _ in
+        let counts = counters.differences(since: scenario.snapshot)
+        let scored = code.map { _ in
             CoverageScores.Scenario(name: finished.name,
                                     line: finished.line,
                                     tags: finished.tags,
                                     duration: finished.duration ?? 0,
                                     regions: regions(ran: counts),
                                     group: finished.group)
-                .with(backgroundRegions: backgroundCounts.map(regions(ran:)) ?? [])
-                .with(steps: stepRuns)
+                .with(backgroundRegions: scenario.backgroundCounts.map(regions(ran:)) ?? [])
+                .with(steps: scenario.stepRuns)
         }
         do {
             let profiles = try counters.writeProfiles(named: fileName, in: folder, counts: counts)
@@ -331,14 +380,14 @@ final class CoverageRecorder {
                 duration: finished.duration,
                 featureLine: finished.featureLine,
                 issueFile: finished.issueFile?.absoluteString,
-                coverage: scenario.map { Self.coverage(of: $0, rule: finished.rule) } ?? noCodeYet(finished)
+                coverage: scored.map { Self.coverage(of: $0, rule: finished.rule) } ?? noCodeYet(finished)
             ))
         } catch {
             problem = "Couldn't write the scenario's coverage: \(error)"
             return
         }
-        if let scenario {
-            featureScenarios[finished.feature, default: []].append((finished.rule, scenario))
+        if let scored {
+            featureScenarios[finished.feature, default: []].append((finished.rule, scored))
         }
     }
 
@@ -360,6 +409,7 @@ final class CoverageRecorder {
     /// run has no scores, or none of the feature's scenarios ran.
     /// With `detections`, the redundancy also judges the scenarios by the mutants they detect.
     func featureFinished(feature: String, featureName: String, line: Int, detections: CoverageScores.Detections? = nil) -> [PartScores] {
+        flushPending(settles: true)
         guard let ran = featureScenarios.removeValue(forKey: feature),
               problem == nil, settings.scoresOffReason == nil, let code else { return [] }
         let parts = CoverageScores.parts(of: ran, code: code, isRedundancy: settings.isRedundancy, detections: detections)
@@ -390,6 +440,7 @@ final class CoverageRecorder {
 extension CoverageRecorder {
     /// The scenarios of the feature at `feature`, its URI, that ran so far, with the regions each ran.
     func scenarios(of feature: String) -> [CoverageScores.Scenario] {
-        featureScenarios[feature]?.map(\.scenario) ?? []
+        flushPending(settles: true)
+        return featureScenarios[feature]?.map(\.scenario) ?? []
     }
 }
