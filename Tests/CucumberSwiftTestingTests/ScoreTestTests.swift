@@ -19,8 +19,8 @@ extension CucumberTests {
         }
 
         /// Whether `recorded` is an issue about the feature file `file`, which only the score issues of these tests are.
-        private nonisolated static func isIssue(_ recorded: Issue, in file: URL) -> Bool {
-            recorded.sourceLocation?.filePath == file.path && "\(recorded.comments)".contains("issue")
+        nonisolated private static func isIssue(_ recorded: Issue, in file: URL) -> Bool {
+            recorded.sourceLocation?.fileID == "Features/\(file.lastPathComponent)" && "\(recorded.comments)".contains("issue")
         }
 
         private static func file(_ name: String) -> URL {
