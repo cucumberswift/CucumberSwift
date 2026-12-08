@@ -359,15 +359,21 @@ final class ProcessProfilesTests: XCTestCase {
         // The process has run nothing when the step returns.
         let read = try XCTUnwrap(processes.readNewBinaries().first)
         XCTAssertEqual(read.counts(), counts(binary, each: 0))
-        // It then works for a while, as an app does after a UI step.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.04) {
-            if let handle = try? FileHandle(forWritingTo: file) {
+        // It then works, as an app does after a UI step: right after the first reading, which the closure orders.
+        var writeError: Error?
+        let saw = processes.settle(quiet: 0.05, interval: 0.01, limit: 2) {
+            do {
+                // The earlier calls, which the oldest iOS the package supports also has.
+                let handle = try FileHandle(forWritingTo: file)
                 handle.seek(toFileOffset: UInt64(self.countersOffset(in: profile)))
                 handle.write(Data(self.counts(binary, each: 7)))
                 handle.closeFile()
+            } catch {
+                writeError = error
             }
         }
-        processes.settle()
+        XCTAssertNil(writeError)
+        XCTAssertTrue(saw)
         XCTAssertEqual(read.counts(), counts(binary, each: 7))
     }
 
@@ -402,6 +408,29 @@ final class ProcessProfilesTests: XCTestCase {
         // The Background's process works after the Background's last reading, before the first step starts.
         _ = Self.greeting(for: "Ann")
         setCounts(binary.counts())
+        recorder.stepStarted()
+        recorder.stepFinished(line: 9, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Greet", tags: [], group: "9"))
+
+        let coverage = try XCTUnwrap(recorder.manifest.scenarios.first?.coverage)
+        XCTAssertFalse(coverage.backgroundRegions.isEmpty)
+        XCTAssertEqual(coverage.steps.first?.regions, [])
+    }
+
+    func testWorkAProcessDoesBeforeItsFirstProfileCanBeReadCountsTowardTheBackground() throws {
+        let binary = try testBundle()
+        var settings = CoverageSettings()
+        settings.sources = ["ProcessProfilesTests.swift"]
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), settings: settings, runID: "run")
+        let environment = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
+        recorder.scenarioStarted()
+        recorder.stepStarted()
+        recorder.stepFinished(line: 4, isBackground: true)
+        // The Background has ended, and no profile of the process it launched can be read yet.
+        recorder.backgroundFinished()
+        _ = Self.greeting(for: "Ann")
+        try continuousProfile(of: binary, counts: binary.counts()).write(to: file)
         recorder.stepStarted()
         recorder.stepFinished(line: 9, isBackground: false)
         recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "Greet", tags: [], group: "9"))
@@ -582,6 +611,49 @@ final class ProcessProfilesTests: XCTestCase {
         // What it counts afterwards does.
         try fakeProfile(names: names, counter: 6).write(to: file)
         XCTAssertEqual(binary.counts(), [1, 0, 0, 0, 0, 0, 0, 0])
+    }
+
+    func testAProfileWhoseBaselineCantBeReadIsTriedAgainOnTheNextSearch() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let file = processes.folder.appendingPathComponent("App-1.profraw")
+        let names: [UInt8] = [1, 2, 3, 4]
+        let profile = fakeProfile(names: names, counter: 5)
+        try profile.write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        try writeExecutable(machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names)]), named: "App")
+        // The file is cut short before the search finds the binary, so that the baseline can't be read.
+        try profile.prefix(countersOffset(in: profile, padding: 0) + 4).write(to: file)
+        processes.search([folder])
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertTrue(processes.problems.contains { $0.contains("counters that can't be read") })
+
+        // The runtime has written the rest, and another folder is searched, which tries the profile again.
+        try profile.write(to: file)
+        processes.search([folder.appendingPathComponent("more", isDirectory: true)])
+        let binary = try XCTUnwrap(processes.readNewBinaries().first)
+        XCTAssertEqual(binary.counts(), [UInt8](repeating: 0, count: 8))
+    }
+
+    func testALaunchWhoseCountersDifferInSizeFromTheKnownBinaryIsReported() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let names: [UInt8] = [1, 2, 3, 4]
+        try writeExecutable(machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names)]), named: "App")
+        processes.search([folder])
+        try fakeProfile(names: names).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        XCTAssertEqual(processes.readNewBinaries().count, 1)
+        let larger = ProfileCounters.Binary.rawProfile(version: ProfileCounters.supportedVersion,
+                                                       data: [UInt8](repeating: 0, count: 64),
+                                                       counters: [UInt8](repeating: 0, count: 16),
+                                                       bitmap: [],
+                                                       names: names,
+                                                       countersDelta: 64,
+                                                       bitmapDelta: 0,
+                                                       namesAddress: 0)
+        try larger.write(to: processes.folder.appendingPathComponent("App-2.profraw"))
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertTrue(processes.problems.contains { $0.contains("differ in size") })
     }
 
     func testAProcessThatIsQuietIsReadAfterTheQuietTime() throws {

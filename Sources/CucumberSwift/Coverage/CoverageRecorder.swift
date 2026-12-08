@@ -360,7 +360,9 @@ final class CoverageRecorder {
     /// The redundancy leaves that code out.
     func backgroundFinished() {
         readProcesses()
-        guard let snapshot, code != nil else { return }
+        // Even before any binary is known: a process the Background launched can have its first profile read at the
+        // first step, and what it counted since the scenario started is the Background's.
+        guard let snapshot else { return }
         let advanced = counters.advance(since: snapshot)
         backgroundCounts = advanced.gain
         backgroundEnd = processes == nil ? nil : advanced.end

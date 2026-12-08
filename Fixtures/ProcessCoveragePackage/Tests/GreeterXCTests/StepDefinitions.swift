@@ -23,6 +23,8 @@ final class GreeterHost {
     private let input = Pipe()
     private let output = Pipe()
     private var buffer = Data()
+    /// Whether the host failed to reply in time. Its late reply would answer the next line, so the host isn't used again.
+    private(set) var isBroken = false
 
     init(environment: [String: String]) throws {
         let products = Bundle(for: GreeterHost.self).bundleURL.deletingLastPathComponent()
@@ -49,8 +51,9 @@ final class GreeterHost {
     }
 
     /// Sends `line` to the host, and returns its reply, or an empty string if the host doesn't reply within `timeout`
-    /// seconds.
+    /// seconds. A host that doesn't reply is stopped, and the next scenario starts another.
     func send(_ line: String, timeout: TimeInterval = 5) -> String {
+        guard !isBroken else { return "" }
         input.fileHandleForWriting.write(Data((line + "\n").utf8))
         while !buffer.contains(10) {
             var waiting = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
@@ -59,7 +62,11 @@ final class GreeterHost {
             if read.isEmpty { break }
             buffer.append(read)
         }
-        guard let end = buffer.firstIndex(of: 10) else { return "" }
+        guard let end = buffer.firstIndex(of: 10) else {
+            isBroken = true
+            process.terminate()
+            return ""
+        }
         let reply = String(bytes: buffer[..<end], encoding: .utf8) ?? ""
         buffer.removeSubrange(...end)
         return reply
@@ -75,7 +82,7 @@ extension Cucumber: @retroactive StepImplementation {
         // CucumberSwift never measures the files in its own package folder, and this fixture is inside it.
         Cucumber.coverageSources = ["ProcessCoveragePackage/Sources/GreeterPlugin"]
         Given("the greeter is running") { _, _ in
-            if GreeterHost.running == nil {
+            if GreeterHost.running?.isBroken ?? true {
                 GreeterHost.running = try GreeterHost(environment: Cucumber.coverageEnvironment(forProcess: "GreeterHost"))
             }
             XCTAssertEqual(GreeterHost.running?.send("ping"), "pong")

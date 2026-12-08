@@ -444,13 +444,23 @@ extension ProcessProfiles {
             return nil
         }
         if retried {
-            launch.counted = item.file.read(at: profile.countersOffset, count: profile.countersSize)
-            if launch.counted?.contains(where: { $0 != 0 }) == true {
+            // Without the baseline, what the process counted before now would count as new work: try again later.
+            guard let counted = item.file.read(at: profile.countersOffset, count: profile.countersSize) else {
+                note("a process that the tests launched has counters that can't be read, so its code isn't scored")
+                unmatched.append(item)
+                return nil
+            }
+            launch.counted = counted
+            if counted.contains(where: { $0 != 0 }) {
                 note("a process that the tests launched ran code before CucumberSwift found its binary, and that code isn't scored")
             }
         }
         if known != nil {
-            if binary.countersSize == profile.countersSize { binary.launches.append(launch) }
+            if binary.countersSize == profile.countersSize {
+                binary.launches.append(launch)
+            } else {
+                note("a process that the tests launched ran a binary whose code coverage counters differ in size from another binary with the same names, so its code isn't scored")
+            }
             return nil
         }
         binary.launches.append(launch)
