@@ -502,6 +502,34 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(settledAt.timeIntervalSince(wrote), 0.95)
     }
 
+    func testCodeAProcessRanBeforeItsBinaryWasFoundIsNotCountedTowardALaterScenario() throws {
+        let binary = try testBundle()
+        var settings = CoverageSettings()
+        settings.sources = ["ProcessProfilesTests.swift"]
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), settings: settings, runID: "run")
+        recorder.searchesBuildFolders = false
+        let environment = recorder.processEnvironment(name: "App", binariesIn: [])
+        recorder.scenarioStarted()
+        recorder.stepStarted()
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
+        try continuousProfile(of: binary, counts: counts(binary, each: 1)).write(to: file)
+        recorder.stepFinished(line: 9, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 8, name: "First", tags: [], group: "9"))
+        // The next scenario adds the folder with the binary, and its steps run no code of the process.
+        recorder.scenarioStarted()
+        _ = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
+        recorder.stepStarted()
+        recorder.stepFinished(line: 14, isBackground: false)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 13, name: "Second", tags: [], group: "15"))
+
+        let scenarios = recorder.manifest.scenarios
+        XCTAssertEqual(scenarios.map(\.name), ["First", "Second"])
+        XCTAssertEqual(scenarios.first?.coverage?.regions, [])
+        XCTAssertEqual(scenarios.last?.coverage?.regions, [])
+        XCTAssertEqual(scenarios.last?.coverage?.steps.first?.regions, [])
+        XCTAssertTrue(recorder.processProblems.contains { $0.contains("before CucumberSwift found its binary") })
+    }
+
     func testCodeAProcessRanBeforeItsBinaryWasFoundIsNotCountedTowardALaterInterval() throws {
         let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
         try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)

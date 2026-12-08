@@ -61,6 +61,9 @@ final class CoverageRecorder {
     private var counters: ProfileCounters
     /// The processes that the tests launched with ``processEnvironment(name:binariesIn:)``, nil until one does.
     private var processes: ProcessProfiles?
+    /// Whether a registered process's binaries are also looked for in the folders where Xcode builds the products. The
+    /// tests turn it off, to have a binary that no folder has.
+    var searchesBuildFolders = true
     /// Whether the test bundle holds the code under test too, as `swift test` builds it, from the binaries in the
     /// test process.
     private var testBundleHoldsAllCode = false
@@ -207,7 +210,7 @@ final class CoverageRecorder {
             } catch {
                 return [:]
             }
-            created.search(ProcessProfiles.buildFolders(binaries: counters.binaries.map(\.path)))
+            if searchesBuildFolders { created.search(ProcessProfiles.buildFolders(binaries: counters.binaries.map(\.path))) }
             processes = created
             counters.readProcesses(created)
             // The scenarios that finished before this one ran no code of a process, as far as anyone knows.
