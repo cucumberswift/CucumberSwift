@@ -436,26 +436,6 @@ final class CoverageRecorder {
         }
     }
 
-    /// A scenario that finished before any process's code was found has no code to score, but `coverage merge`
-    /// still lists it, with no regions, so that it counts in the merged scenarios. Nil without processes.
-    private func noCodeYet(_ finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage? {
-        guard processes != nil else { return nil }
-        return emptyCoverage(of: finished)
-    }
-
-    private func emptyCoverage(of finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage {
-        Self.coverage(of: emptyScenario(of: finished), rule: finished.rule)
-    }
-
-    private func emptyScenario(of finished: FinishedScenario) -> CoverageScores.Scenario {
-        CoverageScores.Scenario(name: finished.name,
-                                line: finished.line,
-                                tags: finished.tags,
-                                duration: finished.duration ?? 0,
-                                regions: [],
-                                group: finished.group)
-    }
-
     /// The scores of the feature at `feature`, its URI, from the scenarios of it that ran: one for its
     /// scenarios outside a Rule, first, then one for each Rule, in the order of their lines. Empty when the
     /// run has no scores, or none of the feature's scenarios ran.
@@ -494,5 +474,28 @@ extension CoverageRecorder {
     func scenarios(of feature: String) -> [CoverageScores.Scenario] {
         flushPending(settles: true)
         return featureScenarios[feature]?.map(\.scenario) ?? []
+    }
+}
+
+// The empty coverage of a scenario that ran no code of a process.
+extension CoverageRecorder {
+    /// A scenario that finished before any process's code was found has no code to score, but `coverage merge`
+    /// still lists it, with no regions, so that it counts in the merged scenarios. Nil without processes.
+    private func noCodeYet(_ finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage? {
+        guard processes != nil else { return nil }
+        return emptyCoverage(of: finished)
+    }
+
+    private func emptyCoverage(of finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage {
+        Self.coverage(of: emptyScenario(of: finished), rule: finished.rule)
+    }
+
+    private func emptyScenario(of finished: FinishedScenario) -> CoverageScores.Scenario {
+        CoverageScores.Scenario(name: finished.name,
+                                line: finished.line,
+                                tags: finished.tags,
+                                duration: finished.duration ?? 0,
+                                regions: [],
+                                group: finished.group)
     }
 }
