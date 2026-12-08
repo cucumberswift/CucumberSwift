@@ -97,28 +97,36 @@ final class CoverageReporterTests: XCTestCase {
         Feature: Second
             Scenario: Two
                 Given a user
+            Scenario: Three
+                Given a user
         """).features.first)
         XCTAssertEqual(first.uri, second.uri)
         let duration = Measurement(value: 1, unit: UnitDuration.seconds)
         reporter.testSuiteStarted(at: Date())
         for feature in [first, second] {
-            let scenario = try XCTUnwrap(feature.scenarios.first)
             reporter.didStart(feature: feature, at: Date())
-            reporter.didStart(scenario: scenario, at: Date())
-            XCTAssertEqual(Self.branch(of: 1), 1)
-            reporter.didFinish(scenario: scenario, result: .passed, duration: duration)
+            // The second feature's scenarios run the same code, so its second one adds no coverage of its own.
+            for scenario in feature.scenarios {
+                reporter.didStart(scenario: scenario, at: Date())
+                XCTAssertEqual(Self.branch(of: 1), 1)
+                reporter.didFinish(scenario: scenario, result: .passed, duration: duration)
+            }
         }
         // Both features finish last, as the Swift Testing runner finishes them in their score tests.
         reporter.didFinish(feature: first, result: .passed, duration: duration)
         reporter.didFinish(feature: second, result: .passed, duration: duration)
         let lines = [Int(first.location.line), Int(second.location.line)]
         XCTAssertNotEqual(lines[0], lines[1])
-        XCTAssertEqual(issues.compactMap(\.featureLine), lines, "\(issues)")
+        XCTAssertEqual(Set(issues.compactMap(\.featureLine)), Set(lines), "\(issues)")
+        XCTAssertTrue(issues.allSatisfy { $0.featureLine != nil }, "\(issues)")
+        // An issue on a scenario's line belongs to its feature, which the line of the issue doesn't say.
+        let onScenario = try XCTUnwrap(issues.first { $0.line != $0.featureLine }, "\(issues)")
+        XCTAssertEqual(onScenario.featureLine, lines[1], "\(issues)")
         // Each feature is scored on its own scenario, not on both of them.
         let records = try XCTUnwrap(reporter.recorder?.manifest.features)
         XCTAssertEqual(records.map(\.featureName), ["First", "Second"])
         XCTAssertEqual(records.map(\.line), lines)
-        XCTAssertEqual(records.map(\.scores.scenarios.count), [1, 1])
+        XCTAssertEqual(records.map(\.scores.scenarios.count), [1, 2])
     }
 
     func testTheReporterLeavesTheBackgroundsStepsOutOfTheRedundantSteps() throws {
