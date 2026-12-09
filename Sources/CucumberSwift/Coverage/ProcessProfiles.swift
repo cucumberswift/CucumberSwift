@@ -233,6 +233,13 @@ final class ProcessProfiles {
         }
     }
 
+    /// What a binary is searched for by: its names, and its data records without the addresses. Two builds with the same
+    /// names can differ in their records.
+    private struct ProfileKey: Hashable {
+        let names: [UInt8]
+        let layout: [UInt8]
+    }
+
     /// A raw profile that matched no binary yet.
     private struct Unmatched {
         let file: ProfileFile
@@ -263,7 +270,7 @@ final class ProcessProfiles {
     /// The binaries read so far, and the raw profiles that matched no binary, by their names section.
     private var binaries = [[UInt8]: Binary]()
     private var unmatched = [Unmatched]()
-    private var unmatchedNames = Set<[UInt8]>()
+    private var unmatchedNames = Set<ProfileKey>()
     /// The raw profiles that matched a binary, whose counters the processes had before they were matched couldn't be
     /// read yet, which is tried again each time the processes are read.
     private var unbaselined = [Unmatched]()
@@ -463,7 +470,9 @@ extension ProcessProfiles {
     /// hashes or counter places, and their coverage maps are not interchangeable.
     private static func isBuild(of profile: RawProfile, _ slice: MachFile.Slice) -> Bool {
         guard slice.section(segment: nil, name: "__llvm_prf_names").map({ $0.elementsEqual(profile.names) }) == true else { return false }
-        guard let records = slice.section(segment: nil, name: "__llvm_prf_data") else { return true }
+        guard slice.hasSection(segment: nil, name: "__llvm_prf_data") else { return true }
+        // A data section that declares a size that doesn't fit in the file is not the build's.
+        guard let records = slice.section(segment: nil, name: "__llvm_prf_data") else { return false }
         return layout(ofRecords: [UInt8](records)) == layout(ofRecords: profile.data)
     }
 
@@ -480,8 +489,9 @@ extension ProcessProfiles {
         }
         var launch = Launch(file: item.file, countersOffset: profile.countersOffset, bitmapOffset: profile.bitmapOffset)
         let known = binaries[profile.names]
-        guard known != nil || !unmatchedNames.contains(profile.names), let binary = known ?? binary(of: profile) else {
-            unmatchedNames.insert(profile.names)
+        let key = ProfileKey(names: profile.names, layout: ProcessProfiles.layout(ofRecords: profile.data))
+        guard known != nil || !unmatchedNames.contains(key), let binary = known ?? binary(of: profile) else {
+            unmatchedNames.insert(key)
             unmatched.append(item)
             return nil
         }

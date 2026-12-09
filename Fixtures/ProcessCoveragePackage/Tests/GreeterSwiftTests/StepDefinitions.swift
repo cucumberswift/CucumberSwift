@@ -35,6 +35,8 @@ final class GreeterHost {
         process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         process.standardInput = input
         process.standardOutput = output
+        // No SIGPIPE for writes to the host's standard input only: a closed pipe makes the write throw.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
     }
 
@@ -56,7 +58,6 @@ final class GreeterHost {
     func send(_ line: String, timeout: TimeInterval = 5) -> String {
         guard !isBroken else { return "" }
         // A host that exited has no reader: the write then throws, and doesn't end the test process with SIGPIPE.
-        signal(SIGPIPE, SIG_IGN)
         do {
             try input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
         } catch {

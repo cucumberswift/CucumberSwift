@@ -52,6 +52,21 @@ struct MachFile {
         /// The bytes of the section `name` in the segment `segment`, or in any segment with nil. Nil when the image has
         /// no such section, or it is empty.
         func section(segment: String?, name sectionName: String) -> Data? {
+            guard let (declared, start) = sectionHeader(segment: segment, name: sectionName) else { return nil }
+            // The size is a 64-bit word: compare it with the bytes that follow the start before converting it.
+            guard declared > 0, start <= bytes.count, declared <= UInt64(bytes.count - start) else { return nil }
+            let length = Int(declared)
+            return bytes.subdata(in: (bytes.startIndex + start)..<(bytes.startIndex + start + length))
+        }
+
+        /// Whether the image has a section `name` in the segment `segment`, or in any segment with nil, even one that is
+        /// empty or whose size and place don't fit in the file.
+        func hasSection(segment: String?, name sectionName: String) -> Bool {
+            sectionHeader(segment: segment, name: sectionName) != nil
+        }
+
+        /// The size and the file offset that the header of the section `name` declares, or nil when it has none.
+        private func sectionHeader(segment: String?, name sectionName: String) -> (size: UInt64, start: Int)? {
             for offset in commands where u32(offset) == 0x19 { // LC_SEGMENT_64
                 // A truncated file can end inside the command, so read nothing the command doesn't contain.
                 let size = Int(u32(offset + 4))
@@ -60,10 +75,7 @@ struct MachFile {
                 for index in 0..<min(Int(u32(offset + 64)), (size - 72) / 80) {
                     let section = offset + 72 + index * 80
                     guard name(section) == sectionName else { continue }
-                    let length = Int(u64(section + 40))
-                    let start = Int(u32(section + 48))
-                    guard length > 0, start + length <= bytes.count else { return nil }
-                    return bytes.subdata(in: (bytes.startIndex + start)..<(bytes.startIndex + start + length))
+                    return (u64(section + 40), Int(u32(section + 48)))
                 }
             }
             return nil

@@ -412,7 +412,11 @@ struct ProfileCounters {
             var file = "\(name)-\(URL(fileURLWithPath: binary.path).lastPathComponent).profraw"
             // Two binaries can have the same file name, such as the apps of two launches, and the second must not
             // overwrite the first.
-            if files.contains(file) { file = "\(name)-\(URL(fileURLWithPath: binary.path).lastPathComponent)-\(index).profraw" }
+            var suffix = index
+            while files.contains(file) {
+                file = "\(name)-\(URL(fileURLWithPath: binary.path).lastPathComponent)-\(suffix).profraw"
+                suffix += 1
+            }
             let profile = binary.rawProfile(counters: gained)
             do {
                 try profile.write(to: folder.appendingPathComponent(file))

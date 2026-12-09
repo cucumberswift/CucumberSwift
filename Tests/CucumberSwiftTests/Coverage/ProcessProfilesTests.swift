@@ -528,6 +528,31 @@ final class ProcessProfilesTests: XCTestCase {
         let processes = ProcessProfiles(folder: folder)
         let file = folder.appendingPathComponent("App-1.profraw")
         try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
+        // The profile is read and matches no binary, so it is kept, and settling reads its counters from then on.
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertTrue(processes.problems.contains { $0.contains("isn't in") })
+        // The file keeps its size, and the profile's first counter changes right after the first reading.
+        var writeError: Error?
+        let saw = processes.settle(quiet: 0.05, interval: 0.01, limit: 2) {
+            do {
+                let handle = try FileHandle(forUpdating: file)
+                handle.seek(toFileOffset: 192)
+                handle.write(Data([9]))
+                handle.closeFile()
+            } catch {
+                writeError = error
+            }
+        }
+        XCTAssertNil(writeError)
+        XCTAssertTrue(saw)
+        // With nothing changing, it sees no change.
+        XCTAssertFalse(processes.settle(quiet: 0.05, interval: 0.01, limit: 2))
+    }
+
+    func testSettlingSeesCountersOfAFileNothingHasReadYet() throws {
+        let processes = ProcessProfiles(folder: folder)
+        let file = folder.appendingPathComponent("App-1.profraw")
+        try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
         // The file keeps its size, and a counter in it changes right after the first reading.
         var writeError: Error?
         let saw = processes.settle(quiet: 0.05, interval: 0.01, limit: 2) {
@@ -724,6 +749,58 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertEqual(processes.readNewBinaries().first?.path.hasSuffix("/App"), true)
     }
 
+    func testAProfileWhoseNamesAnEarlierUnmatchedProfileHasButWhoseFunctionsDifferIsSearchedFor() throws {
+        let names: [UInt8] = [1, 2, 3, 4]
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        processes.search([folder])
+        // The first profile has no build in the folders.
+        try fakeProfile(names: names).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        // The second has the same names and other functions, and its build is in another folder.
+        var record = [UInt8](repeating: 0, count: 64)
+        record[8] = 7
+        let second = ProfileCounters.Binary.rawProfile(version: ProfileCounters.supportedVersion,
+                                                       data: record,
+                                                       counters: [1, 0, 0, 0, 0, 0, 0, 0],
+                                                       bitmap: [],
+                                                       names: names,
+                                                       countersDelta: 64,
+                                                       bitmapDelta: 0,
+                                                       namesAddress: 0)
+        try second.write(to: processes.folder.appendingPathComponent("App-2.profraw"))
+        let more = folder.appendingPathComponent("more", isDirectory: true)
+        try FileManager.default.createDirectory(at: more, withIntermediateDirectories: true)
+        let app = more.appendingPathComponent("Second")
+        try machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names), FakeSection("__DATA", "__llvm_prf_data", record)]).write(to: app)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: app.path)
+        processes.search([more])
+        XCTAssertEqual(processes.readNewBinaries().first?.path.hasSuffix("/Second"), true)
+    }
+
+    func testABinaryWhoseDataSectionDeclaresMoreBytesThanTheFileHoldsIsSkipped() throws {
+        let names: [UInt8] = [1, 2, 3, 4]
+        // The second section's size is the largest 64-bit number, which doesn't fit in an Int.
+        let records = [UInt8](repeating: 0, count: 64)
+        let sections = [FakeSection("__DATA", "__llvm_prf_names", names), FakeSection("__DATA", "__llvm_prf_data", records)]
+        var bad = machO(sections: sections)
+        let sizeOffset = 32 + 152 + 72 + 40
+        bad.replaceSubrange(sizeOffset..<(sizeOffset + 8), with: [UInt8](repeating: 0xFF, count: 8))
+        let badFolder = folder.appendingPathComponent("bad", isDirectory: true)
+        try FileManager.default.createDirectory(at: badFolder, withIntermediateDirectories: true)
+        let url = badFolder.appendingPathComponent("Bad")
+        try bad.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        try writeExecutable(machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names)]), named: "App")
+
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        processes.search([badFolder, folder])
+        try fakeProfile(names: names).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        // It doesn't end the run, and it finds the valid binary.
+        XCTAssertEqual(processes.readNewBinaries().first?.path.hasSuffix("/App"), true)
+    }
+
     func testALaunchWhoseFunctionsDifferFromTheKnownBinaryIsNotAddedToIt() throws {
         let names: [UInt8] = [1, 2, 3, 4]
         let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
@@ -748,13 +825,14 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertTrue(processes.problems.contains { $0.contains("differ from another binary") })
     }
 
-    func testTwoBinariesWithTheSameFileNameAreExportedToTwoFiles() throws {
+    func testBinariesWithTheSameFileNameAreExportedToFilesOfTheirOwn() throws {
         let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
         try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
-        for (index, names) in [[UInt8]([1, 2, 3, 4]), [5, 6, 7, 8]].enumerated() {
+        // The third gets the second's name with its index, which the first already has.
+        for (index, (executable, names)) in [("App-2", [UInt8]([1, 2, 3, 4])), ("App", [5, 6, 7, 8]), ("App", [9, 10, 11, 12])].enumerated() {
             let apps = folder.appendingPathComponent("app\(index)", isDirectory: true)
             try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
-            let url = apps.appendingPathComponent("App")
+            let url = apps.appendingPathComponent(executable)
             try machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names)]).write(to: url)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
             processes.search([apps])
@@ -763,9 +841,9 @@ final class ProcessProfilesTests: XCTestCase {
         var counters = ProfileCounters(binaries: [])
         let before = counters.snapshot()
         counters.readProcesses(processes)
-        XCTAssertEqual(counters.readNewProcessBinaries().count, 2)
+        XCTAssertEqual(counters.readNewProcessBinaries().count, 3)
         let exported = try counters.writeProfiles(named: "S0001-L1", in: folder, since: before)
-        XCTAssertEqual(Set(exported).count, 2, "The second file doesn't overwrite the first")
+        XCTAssertEqual(Set(exported).count, 3, "No file overwrites another")
         for file in exported { XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(file).path)) }
     }
 
