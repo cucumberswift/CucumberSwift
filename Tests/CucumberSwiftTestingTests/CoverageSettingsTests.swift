@@ -19,8 +19,8 @@ extension CucumberTests {
         @Test @MainActor func theEnvironmentForAProcessIsEmptyWithCoverageOff() {
             Cucumber.coverage = false
             defer { Cucumber.coverage = nil }
-            #expect(Cucumber.coverageEnvironment(forProcess: "App") == [:])
-            #expect(Cucumber.coverageEnvironment(forProcess: "App", binariesIn: [Self.folder]) == [:])
+            #expect(Cucumber.coverageEnvironment(forProcess: "App").isEmpty)
+            #expect(Cucumber.coverageEnvironment(forProcess: "App", binariesIn: [Self.folder]).isEmpty)
         }
 
         @Test func coverageIsReadAsCucumberSwiftReadsAFeatureFlag() {

@@ -65,6 +65,12 @@ private struct RawProfile {
     }
 }
 
+/// A checksum of `bytes`. Every byte counts: `Data`'s own hash only looks at the first few.
+private func profileChecksum(of bytes: [UInt8]) -> [UInt8] {
+    let sum = bytes.reduce(into: UInt64(14_695_981_039_346_656_037)) { $0 = ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+    return withUnsafeBytes(of: sum) { Array($0) }
+}
+
 /// A process's raw profile file, which its profile runtime adds a raw profile to for each binary built with code
 /// coverage that the process loads. Each raw profile starts at a page boundary.
 private final class ProfileFile {
@@ -102,13 +108,7 @@ private final class ProfileFile {
         var info = stat()
         guard stat(url.path, &info) == 0, Int(info.st_size) > next,
               let bytes = read(at: next, count: Int(info.st_size) - next) else { return [] }
-        return Self.checksum(of: bytes) + withUnsafeBytes(of: bytes.count) { Array($0) }
-    }
-
-    /// Every byte counts: `Data`'s own hash only looks at the first few.
-    static func checksum(of bytes: [UInt8]) -> [UInt8] {
-        let sum = bytes.reduce(into: UInt64(14_695_981_039_346_656_037)) { $0 = ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
-        return withUnsafeBytes(of: sum) { Array($0) }
+        return profileChecksum(of: bytes) + withUnsafeBytes(of: bytes.count) { Array($0) }
     }
 
     /// The raw profiles added to the file since the last call.
@@ -253,20 +253,6 @@ final class ProcessProfiles {
     private static let unreadableBaseline = "a process that the tests launched has counters that can't be read, so its code isn't scored"
     private static let missingBinary = "a process that the tests launched has a binary built with code coverage that isn't in"
 
-    /// `records`, a raw profile's data records, with the function and values pointers zeroed: each record's words
-    /// at byte 32 to 47 hold addresses in the process, which differ between processes. The rest, such as the name
-    /// reference, the function hash, the counters' place and their number, is the same in every process that loads
-    /// the same build.
-    static func layout(ofRecords records: [UInt8]) -> [UInt8] {
-        var normalized = records
-        var record = 0
-        while record + RawProfile.recordSize <= normalized.count {
-            for index in (record + 32)..<(record + 48) { normalized[index] = 0 }
-            record += RawProfile.recordSize
-        }
-        return normalized
-    }
-
     /// The folder the processes write their raw profiles in.
     let folder: URL
     /// Why some code in the processes isn't measured, each said once.
@@ -406,32 +392,6 @@ final class ProcessProfiles {
         return sawChange
     }
 
-    /// What changes when a process does work or loads a binary: the sizes of the processes' files, the bytes that no
-    /// one has read yet, and the counters of the raw profiles that were read. It reads those counters, not the whole
-    /// files, so that a poll takes time in proportion to the counters and not to every file in the folder.
-    private func fingerprint() -> [[UInt8]] {
-        lock.lock()
-        defer { lock.unlock() }
-        var parts = [[UInt8]]()
-        for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() {
-            var info = stat()
-            let size = stat(folder.appendingPathComponent(name).path, &info) == 0 ? Int(info.st_size) : -1
-            parts.append(withUnsafeBytes(of: size) { Array($0) })
-            if let file = files[name] {
-                parts.append(file.unreadChecksum())
-            } else if let data = try? Data(contentsOf: folder.appendingPathComponent(name), options: .mappedIfSafe) {
-                // A file that nothing has read yet is all unread.
-                parts.append(ProfileFile.checksum(of: [UInt8](data)))
-            }
-        }
-        // A raw profile that no binary matched yet has counters that change without its file growing.
-        for item in unmatched + unbaselined {
-            let counters = item.file.read(at: item.profile.countersOffset, count: item.profile.countersSize) ?? []
-            parts.append(ProfileFile.checksum(of: counters))
-        }
-        return parts + binaries.values.map { $0.counts() }
-    }
-
     /// The binary that `profile` is from, with its coverage map, or nil when no binary in the build folders is.
     private func binary(of profile: RawProfile) -> Binary? {
         if candidates == nil {
@@ -477,6 +437,27 @@ final class ProcessProfiles {
         return nil
     }
 
+    private func note(_ problem: String) {
+        if !problems.contains(problem) { problems.append(problem) }
+    }
+}
+
+// Matching a raw profile to its binary.
+extension ProcessProfiles {
+    /// `records`, a raw profile's data records, with the function and values pointers zeroed: each record's words
+    /// at byte 32 to 47 hold addresses in the process, which differ between processes. The rest, such as the name
+    /// reference, the function hash, the counters' place and their number, is the same in every process that loads
+    /// the same build.
+    static func layout(ofRecords records: [UInt8]) -> [UInt8] {
+        var normalized = records
+        var record = 0
+        while record + RawProfile.recordSize <= normalized.count {
+            for index in (record + 32)..<(record + 48) { normalized[index] = 0 }
+            record += RawProfile.recordSize
+        }
+        return normalized
+    }
+
     /// Whether `slice` is the build that wrote `profile`: it has the same names and, when it has data records, the same
     /// records. Two builds can have the same function names and the same total counters but different function
     /// hashes or counter places, and their coverage maps are not interchangeable.
@@ -486,23 +467,6 @@ final class ProcessProfiles {
         return layout(ofRecords: [UInt8](records)) == layout(ofRecords: profile.data)
     }
 
-    /// Whether CucumberSwift reads the version of `profile`. Notes the version when it doesn't.
-    private func isSupported(_ profile: RawProfile) -> Bool {
-        guard profile.version & 0xFFFF_FFFF == ProfileCounters.supportedVersion else {
-            note("a process that the tests launched has a binary whose profile format is version \(profile.version & 0xFFFF_FFFF),"
-                + " and CucumberSwift reads version \(ProfileCounters.supportedVersion), the one of Xcode 26")
-            return false
-        }
-        return true
-    }
-
-    private func note(_ problem: String) {
-        if !problems.contains(problem) { problems.append(problem) }
-    }
-}
-
-// Matching a raw profile to its binary.
-extension ProcessProfiles {
     /// Adds the raw profile in `item` to the binary it is from, and returns that binary if none of the earlier ones was.
     /// A profile that no binary matches is kept to try again. With `retried`, the profile was kept before, and what the
     /// process counted until now belongs to no interval that is still open.
@@ -542,5 +506,41 @@ extension ProcessProfiles {
         if known != nil { return nil }
         binaries[profile.names] = binary
         return binary
+    }
+
+    /// Whether CucumberSwift reads the version of `profile`. Notes the version when it doesn't.
+    private func isSupported(_ profile: RawProfile) -> Bool {
+        guard profile.version & 0xFFFF_FFFF == ProfileCounters.supportedVersion else {
+            note("a process that the tests launched has a binary whose profile format is version \(profile.version & 0xFFFF_FFFF),"
+                + " and CucumberSwift reads version \(ProfileCounters.supportedVersion), the one of Xcode 26")
+            return false
+        }
+        return true
+    }
+
+    /// What changes when a process does work or loads a binary: the sizes of the processes' files, the bytes that no
+    /// one has read yet, and the counters of the raw profiles that were read. It reads those counters, not the whole
+    /// files, so that a poll takes time in proportion to the counters and not to every file in the folder.
+    private func fingerprint() -> [[UInt8]] {
+        lock.lock()
+        defer { lock.unlock() }
+        var parts = [[UInt8]]()
+        for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() {
+            var info = stat()
+            let size = stat(folder.appendingPathComponent(name).path, &info) == 0 ? Int(info.st_size) : -1
+            parts.append(withUnsafeBytes(of: size) { Array($0) })
+            if let file = files[name] {
+                parts.append(file.unreadChecksum())
+            } else if let data = try? Data(contentsOf: folder.appendingPathComponent(name), options: .mappedIfSafe) {
+                // A file that nothing has read yet is all unread.
+                parts.append(profileChecksum(of: [UInt8](data)))
+            }
+        }
+        // A raw profile that no binary matched yet has counters that change without its file growing.
+        for item in unmatched + unbaselined {
+            let counters = item.file.read(at: item.profile.countersOffset, count: item.profile.countersSize) ?? []
+            parts.append(profileChecksum(of: counters))
+        }
+        return parts + binaries.values.map { $0.counts() }
     }
 }
