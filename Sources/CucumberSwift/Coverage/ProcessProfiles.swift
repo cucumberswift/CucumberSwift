@@ -274,6 +274,8 @@ final class ProcessProfiles {
     /// The raw profiles that matched a binary, whose counters the processes had before they were matched couldn't be
     /// read yet, which is tried again each time the processes are read.
     private var unbaselined = [Unmatched]()
+    /// The binaries read since the last call of ``readNewBinaries()``.
+    private var discovered = [Binary]()
     private var retryUnmatched = false
     private var candidates: [URL]?
 
@@ -334,8 +336,15 @@ final class ProcessProfiles {
     func readNewBinaries() -> [Binary] {
         lock.lock()
         defer { lock.unlock() }
+        readFiles()
+        defer { discovered = [] }
+        return discovered
+    }
+
+    /// Reads the raw profiles in the files that no one has read yet, with the lock held. The binaries that none of the
+    /// earlier ones was from wait in `discovered` for the next call of ``readNewBinaries()``.
+    private func readFiles() {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        var added = [Binary]()
         // Each raw profile with whether it was kept before: what its process counted until now belongs to no interval
         // that is still open.
         var incoming = [(item: Unmatched, retried: Bool)]()
@@ -358,14 +367,13 @@ final class ProcessProfiles {
             incoming += file.readNewProfiles().map { (Unmatched(file: file, profile: $0), false) }
         }
         for (item, retried) in incoming {
-            if let binary = place(item, retried: retried) { added.append(binary) }
+            if let binary = place(item, retried: retried) { discovered.append(binary) }
         }
         if unmatched.isEmpty { problems.removeAll { $0.hasPrefix(Self.missingBinary) } }
         if unbaselined.isEmpty { problems.removeAll { $0 == Self.unreadableBaseline } }
         for file in files.values where file.unreadable {
             note("the file \(file.url.lastPathComponent) of a process that the tests launched can't be read, so its code isn't measured")
         }
-        return added
     }
 
     /// Waits until the processes' counters have not changed for `quiet` seconds, or `limit` seconds have passed.
@@ -389,6 +397,8 @@ final class ProcessProfiles {
         var sawChange = false
         while now() < deadline, now().timeIntervalSince(changed) < quiet {
             sleep(max(0, min(interval, deadline.timeIntervalSince(now()))))
+            // The deadline passed while waiting: the caller reads the counters now.
+            if now() >= deadline { break }
             let reading = fingerprint()
             if reading != last {
                 last = reading
@@ -465,13 +475,12 @@ extension ProcessProfiles {
         return normalized
     }
 
-    /// Whether `slice` is the build that wrote `profile`: it has the same names and, when it has data records, the same
-    /// records. Two builds can have the same function names and the same total counters but different function
+    /// Whether `slice` is the build that wrote `profile`: it has the same names and the same data records. Two builds can have the same function names and the same total counters but different function
     /// hashes or counter places, and their coverage maps are not interchangeable.
     private static func isBuild(of profile: RawProfile, _ slice: MachFile.Slice) -> Bool {
         guard slice.section(segment: nil, name: "__llvm_prf_names").map({ $0.elementsEqual(profile.names) }) == true else { return false }
-        guard slice.hasSection(segment: nil, name: "__llvm_prf_data") else { return true }
-        // A data section that declares a size that doesn't fit in the file is not the build's.
+        // A build whose records can't be read, because it has no data section or declares a size that doesn't fit in the
+        // file, is not the profile's.
         guard let records = slice.section(segment: nil, name: "__llvm_prf_data") else { return false }
         return layout(ofRecords: [UInt8](records)) == layout(ofRecords: profile.data)
     }
@@ -534,17 +543,15 @@ extension ProcessProfiles {
     private func fingerprint() -> [[UInt8]] {
         lock.lock()
         defer { lock.unlock() }
+        // Reads each file's new raw profiles first, so that a poll doesn't hash a file that is complete.
+        readFiles()
         var parts = [[UInt8]]()
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() {
             var info = stat()
             let size = stat(folder.appendingPathComponent(name).path, &info) == 0 ? Int(info.st_size) : -1
             parts.append(withUnsafeBytes(of: size) { Array($0) })
-            if let file = files[name] {
-                parts.append(file.unreadChecksum())
-            } else if let data = try? Data(contentsOf: folder.appendingPathComponent(name), options: .mappedIfSafe) {
-                // A file that nothing has read yet is all unread.
-                parts.append(profileChecksum(of: [UInt8](data)))
-            }
+            // A raw profile that the process is still writing.
+            if let file = files[name] { parts.append(file.unreadChecksum()) }
         }
         // A raw profile that no binary matched yet has counters that change without its file growing.
         for item in unmatched + unbaselined {

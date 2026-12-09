@@ -59,12 +59,6 @@ struct MachFile {
             return bytes.subdata(in: (bytes.startIndex + start)..<(bytes.startIndex + start + length))
         }
 
-        /// Whether the image has a section `name` in the segment `segment`, or in any segment with nil, even one that is
-        /// empty or whose size and place don't fit in the file.
-        func hasSection(segment: String?, name sectionName: String) -> Bool {
-            sectionHeader(segment: segment, name: sectionName) != nil
-        }
-
         /// The size and the file offset that the header of the section `name` declares, or nil when it has none.
         private func sectionHeader(segment: String?, name sectionName: String) -> (size: UInt64, start: Int)? {
             for offset in commands where u32(offset) == 0x19 { // LC_SEGMENT_64

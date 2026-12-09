@@ -521,7 +521,7 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertNil(writeError)
         XCTAssertTrue(saw)
         XCTAssertEqual(clock.elapsed, 0.3, accuracy: 1e-5, "It stops at the limit, though the counters never stop changing")
-        XCTAssertGreaterThanOrEqual(polls, 30)
+        XCTAssertGreaterThanOrEqual(polls, 29, "It reads the file at every wait before the limit")
     }
 
     func testSettlingSeesCountersOfAProfileThatMatchedNoBinaryYet() throws {
@@ -553,13 +553,13 @@ final class ProcessProfilesTests: XCTestCase {
         let processes = ProcessProfiles(folder: folder)
         let file = folder.appendingPathComponent("App-1.profraw")
         try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
-        // The file keeps its size, and a counter in it changes right after the first reading.
+        // Settling reads the file, which nothing has read yet, and a counter in it changes right after the first reading.
         var writeError: Error?
         let saw = processes.settle(quiet: 0.05, interval: 0.01, limit: 2) {
             do {
                 // The earlier calls, which the oldest iOS the package supports also has.
                 let handle = try FileHandle(forUpdating: file)
-                handle.seek(toFileOffset: 200)
+                handle.seek(toFileOffset: 192)
                 handle.write(Data([9]))
                 handle.closeFile()
             } catch {
@@ -778,6 +778,31 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertEqual(processes.readNewBinaries().first?.path.hasSuffix("/Second"), true)
     }
 
+    func testABinaryWithoutDataRecordsIsNotTheBinaryOfAProfileAndALaterOneIs() throws {
+        let names: [UInt8] = [1, 2, 3, 4]
+        // A binary with the profile's names, whose records can't be checked, which sorts first.
+        let withoutRecords = folder.appendingPathComponent("a", isDirectory: true)
+        try FileManager.default.createDirectory(at: withoutRecords, withIntermediateDirectories: true)
+        let first = withoutRecords.appendingPathComponent("First")
+        var bare = machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names)])
+        // The default data section is the last section: leave its name unreadable.
+        let nameOffset = 32 + 152 + 72
+        bare.replaceSubrange(nameOffset..<(nameOffset + 16), with: [UInt8](repeating: 0x41, count: 16))
+        try bare.write(to: first)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: first.path)
+        let valid = folder.appendingPathComponent("b", isDirectory: true)
+        try FileManager.default.createDirectory(at: valid, withIntermediateDirectories: true)
+        let second = valid.appendingPathComponent("Second")
+        try machO(sections: [FakeSection("__DATA", "__llvm_prf_names", names)]).write(to: second)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: second.path)
+
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        processes.search([withoutRecords, valid])
+        try fakeProfile(names: names).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        XCTAssertEqual(processes.readNewBinaries().first?.path.hasSuffix("/Second"), true)
+    }
+
     func testABinaryWhoseDataSectionDeclaresMoreBytesThanTheFileHoldsIsSkipped() throws {
         let names: [UInt8] = [1, 2, 3, 4]
         // The second section's size is the largest 64-bit number, which doesn't fit in an Int.
@@ -826,10 +851,19 @@ final class ProcessProfilesTests: XCTestCase {
     }
 
     func testBinariesWithTheSameFileNameAreExportedToFilesOfTheirOwn() throws {
+        for order in [["App-2", "App", "App"], ["App", "App-2", "App"]] {
+            try exportBinaries(named: order)
+        }
+    }
+
+    private func exportBinaries(named executables: [String]) throws {
+        let folder = self.folder.appendingPathComponent(executables.joined(separator: "+"), isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
         try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
-        // The third gets the second's name with its index, which the first already has.
-        for (index, (executable, names)) in [("App-2", [UInt8]([1, 2, 3, 4])), ("App", [5, 6, 7, 8]), ("App", [9, 10, 11, 12])].enumerated() {
+        // In one order the third gets the second's name with its index, which the first already has.
+        let names: [[UInt8]] = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]
+        for (index, (executable, names)) in zip(executables, names).enumerated() {
             let apps = folder.appendingPathComponent("app\(index)", isDirectory: true)
             try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
             let url = apps.appendingPathComponent(executable)
@@ -887,7 +921,12 @@ final class ProcessProfilesTests: XCTestCase {
     }
 
     /// A 64-bit Mach-O file with one segment for each of `sections`.
-    private func machO(sections: [FakeSection]) -> Data {
+    private func machO(sections given: [FakeSection]) -> Data {
+        // A binary built with code coverage has data records, which the profile's must match.
+        var sections = given
+        if !sections.contains(where: { $0.section == "__llvm_prf_data" }) {
+            sections.append(FakeSection("__DATA", "__llvm_prf_data", [UInt8](repeating: 0, count: 64)))
+        }
         func little<T: FixedWidthInteger>(_ value: T) -> [UInt8] { withUnsafeBytes(of: value.littleEndian) { Array($0) } }
         func name(_ text: String) -> [UInt8] { Array(text.utf8) + [UInt8](repeating: 0, count: 16 - text.utf8.count) }
         let commandSize = 72 + 80
