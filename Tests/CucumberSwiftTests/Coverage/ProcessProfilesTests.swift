@@ -676,21 +676,27 @@ final class ProcessProfilesTests: XCTestCase {
 
     func testAPollThatTheLimitInterruptsDoesNotReadTheRestOfTheFiles() throws {
         let processes = ProcessProfiles(folder: folder)
-        // The clock moves a second each time it is read, so that the limit passes during the first poll.
+        // The clock stands still until the files appear, and then moves a quarter of a second each time it is read: the first poll
+        // starts before the limit and the limit passes while it reads the files.
         var time = Date(timeIntervalSince1970: 1_000)
+        var step = 0.0
         var writeError: Error?
-        processes.settle(quiet: 5, interval: 0.01, limit: 3, now: {
-            time = time.addingTimeInterval(1)
+        let now = { () -> Date in
+            time = time.addingTimeInterval(step)
             return time
-        }, sleep: { _ in }, afterFirstReading: {
+        }
+        let appear = {
             // Twenty files that nothing has read appear after the first reading.
             do {
-                for index in 0..<20 { try fakeProfile(names: [UInt8(index)]).write(to: folder.appendingPathComponent("App-\(index).profraw")) }
+                for index in 0..<20 { try self.fakeProfile(names: [UInt8(index)]).write(to: self.folder.appendingPathComponent("App-\(index).profraw")) }
             } catch {
                 writeError = error
             }
-        })
+            step = 0.25
+        }
+        processes.settle(quiet: 5, interval: 0.01, limit: 3, now: now, sleep: { _ in }, afterFirstReading: appear)
         XCTAssertNil(writeError)
+        XCTAssertGreaterThan(processes.readFileCount, 0, "The poll started")
         XCTAssertLessThan(processes.readFileCount, 20, "The poll stopped at the limit")
         // The files it left are read by the next call.
         _ = processes.readNewBinaries()

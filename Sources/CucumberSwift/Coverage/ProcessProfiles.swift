@@ -282,6 +282,9 @@ final class ProcessProfiles {
         return files.count
     }
 
+    /// The raw profiles that were read and not matched yet, because a poll reached its deadline, with whether each was kept
+    /// before.
+    private var deferred = [(item: Unmatched, retried: Bool)]()
     /// The binaries read since the last call of ``readNewBinaries()``.
     private var discovered = [Binary]()
     private var retryUnmatched = false
@@ -357,7 +360,8 @@ final class ProcessProfiles {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         // Each raw profile with whether it was kept before: what its process counted until now belongs to no interval
         // that is still open.
-        var incoming = [(item: Unmatched, retried: Bool)]()
+        var incoming = deferred
+        deferred = []
         if retryUnmatched {
             retryUnmatched = false
             incoming = unmatched.map { ($0, true) }
@@ -378,9 +382,14 @@ final class ProcessProfiles {
             incoming += file.readNewProfiles().map { (Unmatched(file: file, profile: $0), false) }
         }
         for (item, retried) in incoming {
+            // The raw profiles that the deadline leaves are matched at the next call.
+            if expired() {
+                deferred.append((item, retried))
+                continue
+            }
             if let binary = place(item, retried: retried) { discovered.append(binary) }
         }
-        if unmatched.isEmpty { problems.removeAll { $0.hasPrefix(Self.missingBinary) } }
+        if unmatched.isEmpty, deferred.isEmpty { problems.removeAll { $0.hasPrefix(Self.missingBinary) } }
         if unbaselined.isEmpty { problems.removeAll { $0 == Self.unreadableBaseline } }
         for file in files.values where file.unreadable {
             note("the file \(file.url.lastPathComponent) of a process that the tests launched can't be read, so its code isn't measured")
@@ -402,7 +411,7 @@ final class ProcessProfiles {
                 sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
                 afterFirstReading: () -> Void = {}) -> Bool {
         let deadline = now().addingTimeInterval(limit)
-        var last = fingerprint(expired: { false }) ?? []
+        var last = fingerprint { now() >= deadline } ?? []
         afterFirstReading()
         var changed = now()
         var sawChange = false
