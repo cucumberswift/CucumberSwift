@@ -106,8 +106,9 @@ private final class ProfileFile {
     /// writing, or which hold a raw profile that no one has read yet. Empty when there are none.
     func unreadChecksum() -> [UInt8] {
         var info = stat()
+        // At most a megabyte: a profile that is still being written changes the file's size too, which is also compared.
         guard stat(url.path, &info) == 0, Int(info.st_size) > next,
-              let bytes = read(at: next, count: Int(info.st_size) - next) else { return [] }
+              let bytes = read(at: next, count: min(Int(info.st_size) - next, 1_048_576)) else { return [] }
         return profileChecksum(of: bytes) + withUnsafeBytes(of: bytes.count) { Array($0) }
     }
 
@@ -274,6 +275,13 @@ final class ProcessProfiles {
     /// The raw profiles that matched a binary, whose counters the processes had before they were matched couldn't be
     /// read yet, which is tried again each time the processes are read.
     private var unbaselined = [Unmatched]()
+    /// How many files have been read, which a test checks to see that a poll stopped at its deadline.
+    var readFileCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return files.count
+    }
+
     /// The binaries read since the last call of ``readNewBinaries()``.
     private var discovered = [Binary]()
     private var retryUnmatched = false
@@ -343,7 +351,9 @@ final class ProcessProfiles {
 
     /// Reads the raw profiles in the files that no one has read yet, with the lock held. The binaries that none of the
     /// earlier ones was from wait in `discovered` for the next call of ``readNewBinaries()``.
-    private func readFiles() {
+    /// With `expired`, it stops before each file once that returns true, so that a poll doesn't pass a deadline: the
+    /// files it didn't read are read at the next call.
+    private func readFiles(expired: () -> Bool = { false }) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         // Each raw profile with whether it was kept before: what its process counted until now belongs to no interval
         // that is still open.
@@ -357,6 +367,7 @@ final class ProcessProfiles {
         incoming += unbaselined.map { ($0, true) }
         unbaselined = []
         for name in names.sorted() where name.hasSuffix(".profraw") {
+            if expired() { break }
             let file: ProfileFile
             if let known = files[name] {
                 file = known
@@ -391,7 +402,7 @@ final class ProcessProfiles {
                 sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
                 afterFirstReading: () -> Void = {}) -> Bool {
         let deadline = now().addingTimeInterval(limit)
-        var last = fingerprint()
+        var last = fingerprint(expired: { false }) ?? []
         afterFirstReading()
         var changed = now()
         var sawChange = false
@@ -399,7 +410,8 @@ final class ProcessProfiles {
             sleep(max(0, min(interval, deadline.timeIntervalSince(now()))))
             // The deadline passed while waiting: the caller reads the counters now.
             if now() >= deadline { break }
-            let reading = fingerprint()
+            // Nil when the deadline passed during the reading, which the caller then takes its own reading after.
+            guard let reading = fingerprint(expired: { now() >= deadline }) else { break }
             if reading != last {
                 last = reading
                 changed = now()
@@ -540,13 +552,15 @@ extension ProcessProfiles {
     /// What changes when a process does work or loads a binary: the sizes of the processes' files, the bytes that no
     /// one has read yet, and the counters of the raw profiles that were read. It reads those counters, not the whole
     /// files, so that a poll takes time in proportion to the counters and not to every file in the folder.
-    private func fingerprint() -> [[UInt8]] {
+    private func fingerprint(expired: () -> Bool) -> [[UInt8]]? {
         lock.lock()
         defer { lock.unlock() }
         // Reads each file's new raw profiles first, so that a poll doesn't hash a file that is complete.
-        readFiles()
+        readFiles(expired: expired)
+        if expired() { return nil }
         var parts = [[UInt8]]()
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() {
+            if expired() { return nil }
             var info = stat()
             let size = stat(folder.appendingPathComponent(name).path, &info) == 0 ? Int(info.st_size) : -1
             parts.append(withUnsafeBytes(of: size) { Array($0) })
@@ -555,6 +569,7 @@ extension ProcessProfiles {
         }
         // A raw profile that no binary matched yet has counters that change without its file growing.
         for item in unmatched + unbaselined {
+            if expired() { return nil }
             let counters = item.file.read(at: item.profile.countersOffset, count: item.profile.countersSize) ?? []
             parts.append(profileChecksum(of: counters))
         }

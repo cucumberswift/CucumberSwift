@@ -674,6 +674,29 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertTrue(processes.problems.contains { $0.contains("differ in size") })
     }
 
+    func testAPollThatTheLimitInterruptsDoesNotReadTheRestOfTheFiles() throws {
+        let processes = ProcessProfiles(folder: folder)
+        // The clock moves a second each time it is read, so that the limit passes during the first poll.
+        var time = Date(timeIntervalSince1970: 1_000)
+        var writeError: Error?
+        processes.settle(quiet: 5, interval: 0.01, limit: 3, now: {
+            time = time.addingTimeInterval(1)
+            return time
+        }, sleep: { _ in }, afterFirstReading: {
+            // Twenty files that nothing has read appear after the first reading.
+            do {
+                for index in 0..<20 { try fakeProfile(names: [UInt8(index)]).write(to: folder.appendingPathComponent("App-\(index).profraw")) }
+            } catch {
+                writeError = error
+            }
+        })
+        XCTAssertNil(writeError)
+        XCTAssertLessThan(processes.readFileCount, 20, "The poll stopped at the limit")
+        // The files it left are read by the next call.
+        _ = processes.readNewBinaries()
+        XCTAssertEqual(processes.readFileCount, 20)
+    }
+
     func testAProcessThatIsQuietIsReadAfterTheQuietTimeAndBeforeTheLimit() throws {
         let processes = ProcessProfiles(folder: folder)
         let clock = FakeClock()
