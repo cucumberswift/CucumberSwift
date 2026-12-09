@@ -241,7 +241,7 @@ final class CoverageRecorderTests: XCTestCase {
 
         recorder.scenarioStarted()
         let result = Self.coveredHalf(of: 3)
-        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 4, name: "Small", tags: [], duration: 0.5))
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: 4, name: "Small", tags: [], duration: 0.5, featureLine: 1))
         let scores = try XCTUnwrap(recorder.featureFinished(feature: featureURI, featureName: "A", line: 1).first?.scores)
         XCTAssertEqual(result, 1)
 
@@ -256,6 +256,25 @@ final class CoverageRecorderTests: XCTestCase {
         XCTAssertEqual(recorder.manifest.scenarios.first?.duration, 0.5)
     }
 
+    // Features written in the Swift DSL can share a file, and so a URI, and finish after all their scenarios ran (#510).
+    func testTwoFeaturesInOneFileAreScoredOnTheirOwnScenarios() throws {
+        let counters = ProfileCounters.loaded()
+        try XCTSkipIf(counters.binaries.isEmpty, "This bundle wasn't built with code coverage.")
+        var settings = CoverageSettings()
+        settings.sources = ["CoverageRecorderTests.swift"]
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: counters, settings: settings, runID: "run")
+        recorder.scenarioStarted()
+        _ = Self.coveredHalf(of: 3)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "F", line: 4, name: "S", tags: [], featureLine: 1))
+        recorder.scenarioStarted()
+        _ = Self.coveredHalf(of: 3)
+        recorder.scenarioFinished(.init(feature: featureURI, featureName: "G", line: 14, name: "T", tags: [], featureLine: 11))
+        XCTAssertEqual(recorder.scenarios(of: featureURI, line: 1).count, 1)
+        XCTAssertEqual(recorder.featureFinished(feature: featureURI, featureName: "F", line: 1).count, 1)
+        XCTAssertEqual(recorder.scenarios(of: featureURI, line: 11).count, 1, "F finishing leaves G's scenarios")
+        XCTAssertEqual(recorder.featureFinished(feature: featureURI, featureName: "G", line: 11).count, 1)
+    }
+
     func testEachRuleIsScoredOnItsOwnAfterTheScenariosOutsideARule() throws {
         let counters = ProfileCounters.loaded()
         try XCTSkipIf(counters.binaries.isEmpty, "This bundle wasn't built with code coverage.")
@@ -266,7 +285,7 @@ final class CoverageRecorderTests: XCTestCase {
         for (line, rule) in [(20, Optional(classifying)), (4, nil), (30, ScenarioRule(title: "Adding", line: 8))] {
             recorder.scenarioStarted()
             _ = Self.coveredHalf(of: line)
-            recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: line, name: "S\(line)", tags: [], rule: rule))
+            recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: line, name: "S\(line)", tags: [], rule: rule, featureLine: 1))
         }
         let parts = recorder.featureFinished(feature: featureURI, featureName: "A", line: 1)
         XCTAssertEqual(parts.map(\.rule?.title), [nil, "Adding", "Classifying"])
@@ -291,7 +310,7 @@ final class CoverageRecorderTests: XCTestCase {
                 recorder.backgroundFinished()
                 _ = Self.coveredHalf(of: 1)
             }
-            recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: line, name: "S\(line)", tags: []))
+            recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: line, name: "S\(line)", tags: [], featureLine: 1))
         }
         let scores = try XCTUnwrap(recorder.featureFinished(feature: featureURI, featureName: "A", line: 1).first?.scores)
         // The first scenario's run of the branch was in the Background, so the second's isn't redundant.
@@ -316,7 +335,7 @@ final class CoverageRecorderTests: XCTestCase {
             recorder.stepStarted()
             _ = Self.coveredHalf(of: 1)
             recorder.stepFinished(line: line + 1, isBackground: false)
-            recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: line, name: "S\(line)", tags: []))
+            recorder.scenarioFinished(.init(feature: featureURI, featureName: "A", line: line, name: "S\(line)", tags: [], featureLine: 1))
         }
         let scores = try XCTUnwrap(recorder.featureFinished(feature: featureURI, featureName: "A", line: 1).first?.scores)
         XCTAssertEqual(scores.redundantSteps.map(\.line), [5, 10])

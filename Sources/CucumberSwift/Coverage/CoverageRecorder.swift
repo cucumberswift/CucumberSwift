@@ -170,6 +170,12 @@ final class CoverageRecorder {
                                           ruleLine: rule?.line)
     }
 
+    /// Where a feature's scenarios are kept: by its URI and the line of its `Feature:`, because features written
+    /// in the Swift DSL can share one file, and so one URI.
+    static func bucket(of feature: String, line: Int?) -> String {
+        "\(feature)#\(line ?? 0)"
+    }
+
     /// The run's folder, `run-<id>` inside `coverageFolder`, which this creates. With `removesEarlierRuns`,
     /// it first deletes the folders that earlier runs left there, as in the default coverage folder, which
     /// nothing else empties. A folder that you set may collect several runs to merge, and is left as it is.
@@ -223,7 +229,7 @@ final class CoverageRecorder {
             // The scenarios that finished before this one ran no code of a process, as far as anyone knows.
             for (index, finished) in withoutCoverage {
                 scenarios[index].coverage = emptyCoverage(of: finished)
-                featureScenarios[finished.feature, default: []].append((finished.rule, emptyScenario(of: finished)))
+                featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, emptyScenario(of: finished)))
             }
             withoutCoverage = []
         }
@@ -434,7 +440,7 @@ final class CoverageRecorder {
             return
         }
         if let scored {
-            featureScenarios[finished.feature, default: []].append((finished.rule, scored))
+            featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, scored))
         }
     }
 
@@ -444,7 +450,7 @@ final class CoverageRecorder {
     /// With `detections`, the redundancy also judges the scenarios by the mutants they detect.
     func featureFinished(feature: String, featureName: String, line: Int, detections: CoverageScores.Detections? = nil) -> [PartScores] {
         flushPending(settles: true)
-        guard let ran = featureScenarios.removeValue(forKey: feature),
+        guard let ran = featureScenarios.removeValue(forKey: Self.bucket(of: feature, line: line)),
               problem == nil, settings.scoresOffReason == nil, let code else { return [] }
         let parts = CoverageScores.parts(of: ran, code: code, isRedundancy: settings.isRedundancy, detections: detections)
         for part in parts {
@@ -472,10 +478,10 @@ final class CoverageRecorder {
 
 // What the Mutation test reads while a feature runs.
 extension CoverageRecorder {
-    /// The scenarios of the feature at `feature`, its URI, that ran so far, with the regions each ran.
-    func scenarios(of feature: String) -> [CoverageScores.Scenario] {
+    /// The scenarios of the feature at `feature`, its URI, and `line`, that ran so far, with the regions each ran.
+    func scenarios(of feature: String, line: Int) -> [CoverageScores.Scenario] {
         flushPending(settles: true)
-        return featureScenarios[feature]?.map(\.scenario) ?? []
+        return featureScenarios[Self.bucket(of: feature, line: line)]?.map(\.scenario) ?? []
     }
 }
 

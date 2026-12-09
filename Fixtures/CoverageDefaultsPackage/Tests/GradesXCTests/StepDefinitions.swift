@@ -22,6 +22,7 @@ extension Cucumber: @retroactive StepImplementation {
     public func setupSteps() {
         // CucumberSwift never measures the files in its own package folder, and this fixture is inside it.
         Cucumber.coverageSources = ["CoverageDefaultsPackage/Sources"]
+        addGradingInSwift()
         Given("a score of {int}") { match, _ in
             World.score = try match.first(\.int)
         }

@@ -144,6 +144,30 @@ Some repetition is deliberate, so the score leaves out 3 more kinds:
 
 Set the redundancy's levels as <doc:Measuring-Code-Coverage#Set-the-levels> shows. Setting its warning level to `.off` also turns off the warnings on scenarios. The score is on whenever coverage is, and `Cucumber.redundancy = false` or `CUCUMBER_REDUNDANCY=NO` turns it off.
 
+## Redundant scenarios across features
+
+The `--across-features` option of `cucumberswift-cli coverage merge` compares each scenario with the scenarios of every other feature in the runs it merges. The redundancy score of a feature compares its scenarios only with each other, so without the option nothing reports a scenario that runs only code that another feature's scenarios run. Merge the runs as <doc:Measuring-Code-Coverage#Merge-parallel-and-sharded-runs> describes, and add the option:
+
+```bash
+swift run cucumberswift-cli coverage merge --across-features "$HOME/coverage"
+```
+
+Each scenario that the scenarios of other features cover gets a warning on its line. The warning names one of those scenarios, with its feature file and line. The output ends with one line that counts the scenarios and adds up their time, where each scenario's whole duration is wasted:
+
+```text
+/src/Features/Checkout.feature:12: warning: Scenario "Add two numbers again" runs only code that scenarios of other features run, such as "Add two numbers" (/src/Features/Adding.feature:8)
+Across features: 1 redundant scenario, about 0.50 s of 3.5 s
+```
+
+The comparison follows the rules of <doc:#Which-scenarios-are-redundant>:
+
+- It leaves out the code that each scenario ran in its feature's `Background`.
+- It leaves out a scenario tagged `@redundant`, and counts a Scenario Outline's examples as one scenario.
+- Of two scenarios that run the same code, the one in the later feature is the redundant one.
+- A scenario that is redundant within its own feature or Rule is left to that feature's warning.
+
+The option is off by default, because features often share setup code outside a `Background`, such as launching an app or signing in. The warnings don't change a feature's score, the warning and error levels, or the tool's exit status. The comparison runs only in `coverage merge`, because it needs the scenarios of every feature.
+
 ## Eliminate redundant scenarios
 
 Set the redundancy's error level to 1% to make the XCTest runner fail every feature that has a redundant scenario, and raise the coverage levels with it. This strict mode suits a suite whose scenarios are slow, where each one must test code that no other one tests:

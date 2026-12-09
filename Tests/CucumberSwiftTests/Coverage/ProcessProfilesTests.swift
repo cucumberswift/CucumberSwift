@@ -460,7 +460,7 @@ final class ProcessProfilesTests: XCTestCase {
         recorder.scenarioStarted()
         _ = recorder.processEnvironment(name: "App", binariesIn: [URL(fileURLWithPath: binary.path).deletingLastPathComponent()])
 
-        XCTAssertEqual(recorder.scenarios(of: featureURI).map(\.name), ["Early"])
+        XCTAssertEqual(recorder.scenarios(of: featureURI, line: 0).map(\.name), ["Early"])
     }
 
     func testWorkAProcessDoesBetweenTwoStepsCountsTowardTheEarlierStep() throws {
