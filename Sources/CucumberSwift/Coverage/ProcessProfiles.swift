@@ -79,6 +79,8 @@ private final class ProfileFile {
     private(set) var unreadable = false
     /// Where to look for the next raw profile.
     private var next = 0
+    /// The file's size when the raw profile at ``next`` was incomplete, or -1.
+    private var incompleteAt = -1
 
     /// The file isn't kept open between reads, so that a run that launches many processes doesn't use a
     /// descriptor for each of them.
@@ -120,9 +122,11 @@ private final class ProfileFile {
             return []
         }
         let size = Int(info.st_size)
-        guard size > next, let bytes = read(at: next, count: size - next) else { return [] }
+        // A raw profile that was incomplete at this size is not read again until the file grows.
+        guard size > next, size != incompleteAt, let bytes = read(at: next, count: size - next) else { return [] }
         let base = next
         var profiles = [RawProfile]()
+        incompleteAt = -1
         bytes.withUnsafeBytes { bytes in
             // The smallest page size, so that a raw profile is found whatever the page size of the process.
             let page = 4_096
@@ -131,6 +135,7 @@ private final class ProfileFile {
                 if bytes.loadUnaligned(fromByteOffset: offset, as: UInt64.self) == RawProfile.magic {
                     guard let profile = RawProfile(bytes: bytes, offset: offset, base: base) else {
                         // The runtime is still writing it.
+                        incompleteAt = size
                         break
                     }
                     profiles.append(profile)
