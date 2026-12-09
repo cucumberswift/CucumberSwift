@@ -115,7 +115,7 @@ The Mutation test, which <doc:#Fail-your-tests-on-a-surviving-mutant> describes,
 The mutation report can't be checked against the code: Voting.swift can't be read where the tests run, so the report is taken as it is, … Run the tests where they can read the code, such as on the Mac or on a Simulator, to check that the report is up to date.
 ```
 
-The warning doesn't fail the test. With the XCTest runner, a surviving mutant fails the test. With the Swift Testing runner, a surviving mutant fails the feature's suite only when `Cucumber.coverageRecordsIssuesInSuites` is `true`, as <doc:Measuring-Code-Coverage#Fail-a-test-on-low-coverage> describes, and otherwise prints an error and fails no test.
+The warning doesn't fail the test. A surviving mutant fails the test, with either runner.
 
 ### Bazel targets
 
@@ -475,7 +475,7 @@ if FileManager.default.fileExists(atPath: report.path) {
 }
 ```
 
-The environment variables `CUCUMBER_MUTATION_TESTING` and `CUCUMBER_MUTATION_REPORT` set `Cucumber.mutationTesting` and `Cucumber.mutationReport` from outside the code. With the XCTest runner, each feature's `Coverage scores` suite then has a third test, `Mutation`, after `Coverage` and `Redundancy`. It fails when any mutant in the code that the feature's scenarios run survived, with an error on the feature and on each scenario that runs that code. These are the sample's errors after the run above:
+The environment variables `CUCUMBER_MUTATION_TESTING` and `CUCUMBER_MUTATION_REPORT` set `Cucumber.mutationTesting` and `Cucumber.mutationReport` from outside the code. Each feature's `Coverage scores` suite then runs a third test, `Mutation`, after `Coverage` and `Redundancy`. The `Mutation` test fails when any mutant in the code that the feature's scenarios run survived, with an error on the feature and on each scenario that runs that code. These are the sample's errors after the run above:
 
 ```
 Basket.feature:1   Mutation testing: the scenarios still pass after 2 of the 14 changes to the code they run, in the mutation report of Nov 5, 2026 at 10:11 AM. …
@@ -490,9 +490,9 @@ Xcode shows the errors on the feature and on each scenario, and lists them under
 
 ![The Basket feature file in Xcode. The feature's first line has an error that the scenarios still pass after 2 of the 14 changes to the code they run. The scenarios at lines 5 and 9 each have 2 errors, and the scenario at line 13 has 1. Each error names a change that the scenario still passes with.](MutationTesting-Fails.png)
 
-The Swift Testing runner prints the same errors with the feature file and line, as it does the coverage errors.
+The Swift Testing runner records the same errors in the feature's `Mutation` test, and in the `Mutation` test of the `Swift DSL coverage scores` suite for a feature that you write in the Swift DSL.
 
-The test run doesn't change any code. It matches each mutant in the report to the scenarios that ran its code, through the coverage it measures, so mutation testing needs coverage: with coverage off, there is no Mutation test. A feature whose scenarios run no mutant's code passes. Three more cases fail the Mutation test, so that turning it on never passes silently:
+The test run doesn't change any code. It matches each mutant in the report to the scenarios that ran its code, through the coverage it measures, so mutation testing needs coverage. With coverage or mutation testing off, the XCTest runner has no `Mutation` test, and the Swift Testing runner shows it as skipped. A feature whose scenarios run no mutant's code passes. Three more cases fail the Mutation test, so that turning it on never passes silently:
 
 - **No report, or one that can't be read.** Run `cucumberswift-cli mutation-test` first.
 - **A report about other code.** The report contains each file's text as it was. A file that changed since then makes the report out of date, so the Mutation test fails until you run the command again.

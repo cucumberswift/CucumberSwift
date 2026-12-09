@@ -23,6 +23,8 @@ final class CoverageReporter: CucumberTestObserver {
     private let output: (String) -> Void
     private(set) var recorder: CoverageRecorder?
     private var readSettings = CoverageSettings()
+    /// The line of the `Feature:` that is finishing, which its issues carry.
+    private var finishingFeatureLine: Int?
     /// The mutation report, read once, when the first feature with a Mutation score finishes.
     private var mutationReport: Result<MutationReport, MutationReport.ReadError>?
     private var hasAsked = false
@@ -93,7 +95,16 @@ final class CoverageReporter: CucumberTestObserver {
         recorder?.stepStarted()
     }
 
+    /// Records a finishing feature's issue, with the line of the feature, which tells apart features that share a file.
+    private func emit(_ issue: CoverageIssue) {
+        var issue = issue
+        issue.featureLine = finishingFeatureLine
+        record(issue)
+    }
+
     func didFinish(feature: Feature, result _: Reporter.Result, duration _: Measurement<UnitDuration>) {
+        finishingFeatureLine = Int(feature.location.line)
+        defer { finishingFeatureLine = nil }
         let detections = reportMutation(of: feature)
         let parts = recorder?.featureFinished(feature: feature.uri,
                                               featureName: feature.title,
@@ -106,7 +117,7 @@ final class CoverageReporter: CucumberTestObserver {
                                                file: feature.coverageIssueFile,
                                                settings: readSettings)
             output(report.summary)
-            report.issues.forEach(record)
+            report.issues.forEach(emit)
         }
     }
 
@@ -126,7 +137,7 @@ final class CoverageReporter: CucumberTestObserver {
         guard let path = readSettings.mutationReport else {
             let message = "Mutation testing is on, but no mutation report is set. Run `swift run cucumberswift-cli mutation-test`, then set "
                 + "Cucumber.mutationReport or CUCUMBER_MUTATION_REPORT to the mutation-report.json it writes to .build/mutation-testing."
-            record(CoverageIssue(severity: .error, message: message, file: feature.coverageIssueFile, line: line, kind: .mutation))
+            emit(CoverageIssue(severity: .error, message: message, file: feature.coverageIssueFile, line: line, kind: .mutation))
             return nil
         }
         let read = mutationReport ?? MutationReport.read(path: path)
@@ -134,14 +145,14 @@ final class CoverageReporter: CucumberTestObserver {
         switch read {
             case .failure(let error):
                 let message = "Mutation testing is on, but \(error.message). Run `swift run cucumberswift-cli mutation-test` to write it."
-                record(CoverageIssue(severity: .error, message: message, file: feature.coverageIssueFile, line: line, kind: .mutation))
+                emit(CoverageIssue(severity: .error, message: message, file: feature.coverageIssueFile, line: line, kind: .mutation))
                 return nil
             case .success(let report):
                 let code = MutationFindings.CodeLookup(regions: recorder.regions(file:line:column:)) { file in
                     recorder.sourcePath(endingWith: file).flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
                 }
                 let findings = MutationFindings.make(report: report,
-                                                     scenarios: recorder.scenarios(of: feature.uri),
+                                                     scenarios: recorder.scenarios(of: feature.uri, line: line),
                                                      code: code,
                                                      file: feature.coverageIssueFile,
                                                      featureLine: line,
@@ -159,12 +170,12 @@ final class CoverageReporter: CucumberTestObserver {
         }
         guard findings.counted > 0 else {
             output("CucumberSwift mutation: \(feature.title): the mutation report can't score its scenarios, see the error")
-            findings.issues.forEach(record)
+            findings.issues.forEach(emit)
             return
         }
         let result = findings.survived == 0 ? "detected all" : "missed \(findings.survived) of"
         output("CucumberSwift mutation: \(feature.title): its scenarios \(result) \(findings.counted) mutants in the code they run")
-        findings.issues.forEach(record)
+        findings.issues.forEach(emit)
     }
 
     func didFinish(scenario: Scenario, result _: Reporter.Result, duration: Measurement<UnitDuration>) {

@@ -31,6 +31,8 @@ struct DSLFeatures {
     var runsInParallel = false
     /// Whether the generated "Swift DSL features" test asked for its cases.
     var casesRequested = false
+    /// Whether the generated `Swift DSL coverage scores` suite asked for its features.
+    var scoreFeaturesRequested = false
     /// Where each step definition written among a scenario's steps is, which the suite's end reports.
     var misplacedStepDefinitions = [(file: String, line: Int)]()
     /// The DSL steps created and not yet taken by a scenario or a background, such as one written in a hook, which the
@@ -60,6 +62,12 @@ struct DSLFeatures {
 }
 
 extension Cucumber {
+    /// Whether a feature of the Swift DSL finishes in its score tests, not after its last scenario: the generated
+    /// tests have them, and coverage is on, so that the tests run.
+    var finishesInScoreTests: Bool {
+        dsl.scoreFeaturesRequested && CucumberSettings.isCoverage(environment: environment)
+    }
+
     /// Hands a feature of the Swift DSL to the runner: each scenario becomes a `GherkinScenario` of the feature,
     /// and its steps' bodies are kept for when it runs.
     func addDSLFeature(_ feature: Feature, scenarios: [Scenario]) {
@@ -117,6 +125,19 @@ extension Cucumber {
             cases += dsl.runsInParallel ? [ScenarioCase(scenario: scenario, stepIndex: nil, name: label)] : self.cases(of: scenario, label: label)
         }
         return cases
+    }
+
+    /// The arguments of the generated `Swift DSL coverage scores` tests: the features written in the Swift DSL that have
+    /// a scenario that runs, in the order they were declared. Swift Testing asks for them when it builds its test
+    /// plan, after `setupSteps()`. Once they are asked for, a feature finishes in its score tests with coverage on.
+    public func dslScoreFeatures() -> [DSLFeatureScore] {
+        loadStepDefinitions()
+        dsl.scoreFeaturesRequested = true
+        var keys = Set<String>()
+        return dsl.scenarios.filter(shouldRun).compactMap { scenario in
+            guard keys.insert(DSLFeatures.featureKey(of: scenario)).inserted else { return nil }
+            return DSLFeatureScore(file: scenario.file, title: scenario.featureTitle, line: scenario.featureLine)
+        }
     }
 
     /// Fails the suite when `setupSteps()` wrote features in the Swift DSL but the generated tests have no "Swift DSL
