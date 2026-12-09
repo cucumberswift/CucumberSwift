@@ -54,7 +54,15 @@ final class GreeterHost {
     /// seconds. A host that doesn't reply is stopped, and the next scenario starts another.
     func send(_ line: String, timeout: TimeInterval = 5) -> String {
         guard !isBroken else { return "" }
-        input.fileHandleForWriting.write(Data((line + "\n").utf8))
+        // A host that exited has no reader: the write then throws, and doesn't end the test process with SIGPIPE.
+        signal(SIGPIPE, SIG_IGN)
+        do {
+            try input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
+        } catch {
+            isBroken = true
+            process.terminate()
+            return ""
+        }
         while !buffer.contains(10) {
             var waiting = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
             guard poll(&waiting, 1, Int32(max(0, timeout) * 1_000)) > 0 else { break }

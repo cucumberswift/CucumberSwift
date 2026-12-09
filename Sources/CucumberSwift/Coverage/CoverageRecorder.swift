@@ -439,8 +439,10 @@ final class CoverageRecorder {
             problem = "Couldn't write the scenario's coverage: \(error)"
             return
         }
-        if let scored {
-            featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, scored))
+        // A scenario that finished before any process's code was found is in the feature's scores with no regions, as it is
+        // in the manifest, so that the two agree.
+        if let inFeature = scored ?? (processes == nil ? nil : emptyScenario(of: finished)) {
+            featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, inFeature))
         }
     }
 

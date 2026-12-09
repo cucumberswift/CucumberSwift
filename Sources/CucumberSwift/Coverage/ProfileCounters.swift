@@ -146,10 +146,12 @@ struct ProfileCounters {
             return result
         }
 
-        /// Whether `process` is this binary, loaded in this process: the same names section, and counters of the same size.
+        /// Whether `process` is this binary, loaded in this process: the same names section, counters of the same size, and
+        /// the same data records, so that another build with the same function names is not taken for it.
         fileprivate func isSameBinary(as process: ProcessProfiles.Binary) -> Bool {
             guard case .loaded(let loaded) = source, loaded.counters.count == process.countersSize else { return false }
             return loaded.names.elementsEqual(process.names)
+                && ProcessProfiles.layout(ofRecords: [UInt8](loaded.data)) == process.layout
         }
 
         /// A copy of the binary's counters now. For a binary in other processes, the sum of its counters in each.
@@ -406,8 +408,11 @@ struct ProfileCounters {
     /// Writes `counts`, from ``differences(since:)``, as ``writeProfiles(named:in:since:)`` does.
     func writeProfiles(named name: String, in folder: URL, counts: [[UInt8]]) throws -> [String] {
         var files = [String]()
-        for (binary, gained) in zip(binaries, counts) where binary.countersSize == gained.count && !gained.isEmpty {
-            let file = "\(name)-\(URL(fileURLWithPath: binary.path).lastPathComponent).profraw"
+        for (index, (binary, gained)) in zip(binaries, counts).enumerated() where binary.countersSize == gained.count && !gained.isEmpty {
+            var file = "\(name)-\(URL(fileURLWithPath: binary.path).lastPathComponent).profraw"
+            // Two binaries can have the same file name, such as the apps of two launches, and the second must not
+            // overwrite the first.
+            if files.contains(file) { file = "\(name)-\(URL(fileURLWithPath: binary.path).lastPathComponent)-\(index).profraw" }
             let profile = binary.rawProfile(counters: gained)
             do {
                 try profile.write(to: folder.appendingPathComponent(file))
