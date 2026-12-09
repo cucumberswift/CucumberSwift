@@ -490,7 +490,7 @@ Xcode shows the errors on the feature and on each scenario, and lists them under
 
 ![The Basket feature file in Xcode. The feature's first line has an error that the scenarios still pass after 2 of the 14 changes to the code they run. The scenarios at lines 5 and 9 each have 2 errors, and the scenario at line 13 has 1. Each error names a change that the scenario still passes with.](MutationTesting-Fails.png)
 
-The Swift Testing runner records the same errors in the feature's `Mutation` test.
+The Swift Testing runner records the same errors in the feature's `Mutation` test, and in the `Mutation` test of the `Swift DSL coverage scores` suite for a feature that you write in the Swift DSL.
 
 The test run doesn't change any code. It matches each mutant in the report to the scenarios that ran its code, through the coverage it measures, so mutation testing needs coverage. With coverage or mutation testing off, the XCTest runner has no `Mutation` test, and the Swift Testing runner shows it as skipped. A feature whose scenarios run no mutant's code passes. Three more cases fail the Mutation test, so that turning it on never passes silently:
 

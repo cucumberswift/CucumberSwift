@@ -42,7 +42,7 @@ Each runner records a feature's issues in tests of its own, which run after the 
 - `Coverage`, for the coverage warning or error.
 - `Redundancy`, for the redundancy warning or error, and the warnings on the scenarios that add no coverage of their own.
 
-The XCTest runner names the suite after the feature, such as `Checkout › Coverage scores`. The Swift Testing runner puts the `Coverage scores` suite inside the feature's suite. An error fails its test, and the scenarios pass or fail on their own steps. Each runner also prints each warning with its feature file and line. Swift Testing before Swift 6.3 can't record a warning, so the Swift Testing runner only prints it there.
+The XCTest runner names the suite after the feature, such as `Checkout › Coverage scores`. The Swift Testing runner puts the `Coverage scores` suite inside the feature's suite. Both runners score a feature that you write in the Swift DSL, too. The XCTest runner names its suite after the feature, such as `Grading in Swift › Coverage scores`. The Swift Testing runner has one suite for all of those features, named `Swift DSL coverage scores`, because the plugin can't read them when the tests build. Each of its tests runs once for each feature, and Xcode lists each case under the feature's title. An error fails its test, and the scenarios pass or fail on their own steps. Each runner also prints each warning with its feature file and line. Swift Testing before Swift 6.3 can't record a warning, so the Swift Testing runner only prints it there.
 
 With coverage off, the Swift Testing runner shows the `Coverage scores` tests as skipped, and the XCTest runner has no `Coverage scores` suite. With parallel testing, the XCTest runner scores nothing while it runs, because a feature can end after its worker's last test, where an error couldn't fail a test. <doc:#Merge-parallel-and-sharded-runs> scores the workers' runs together after the tests. The Swift Testing runner runs scenarios one at a time while coverage is on, as <doc:#Limits> describes.
 
@@ -125,7 +125,7 @@ public func setupSteps() {
 }
 ```
 
-> Note: The Swift Testing runner prints the errors of a feature whose `Coverage scores` tests don't run, such as a feature written in the Swift DSL, and they fail no test. To record them in the test or suite that is running, set `Cucumber.coverageRecordsIssuesInSuites` to `true` in `setupSteps()`, or the environment variable `CUCUMBER_COVERAGE_RECORDS_ISSUES_IN_SUITES` to `YES`. Xcode stops the test process when a suite records an issue, so use this setting with `swift test`.
+> Note: The Swift Testing runner prints the errors of a feature whose `Coverage scores` tests don't run, such as when a run selects only some tests, and they fail no test. To record them in the test or suite that is running, set `Cucumber.coverageRecordsIssuesInSuites` to `true` in `setupSteps()`, or the environment variable `CUCUMBER_COVERAGE_RECORDS_ISSUES_IN_SUITES` to `YES`. Xcode stops the test process when a suite records an issue, so use this setting with `swift test`.
 
 ## Choose the code to measure
 

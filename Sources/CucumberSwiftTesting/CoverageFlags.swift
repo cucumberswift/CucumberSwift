@@ -99,7 +99,7 @@ extension Cucumber {
     }
 
     /// Whether the Swift Testing runner records the coverage issues of a feature whose `Coverage scores`
-    /// tests don't run, such as a feature written in the Swift DSL, in the test or suite that is running,
+    /// tests don't run, such as when a run selects only some tests, in the test or suite that is running,
     /// where an error fails it, instead of printing them: off by default. A feature's `Coverage scores`
     /// tests record its issues either way. Set this to `true`, or the environment variable
     /// `CUCUMBER_COVERAGE_RECORDS_ISSUES_IN_SUITES` to `YES`. This variable, when set, wins over the
