@@ -112,16 +112,18 @@ struct MachFile {
         guard bigMagic == 0xCAFE_BABE || bigMagic == 0xCAFE_BABF else { return nil }
         let is64 = bigMagic == 0xCAFE_BABF
         func u32(_ offset: Int) -> Int { Int(UInt32(bigEndian: bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) })) }
-        func u64(_ offset: Int) -> Int { Int(UInt64(bigEndian: bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self) })) }
+        func u64(_ offset: Int) -> UInt64 { UInt64(bigEndian: bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self) }) }
         var slices = [Slice]()
         let entrySize = is64 ? 32 : 20
         for index in 0..<u32(4) {
             let entry = 8 + index * entrySize
             guard entry + entrySize <= bytes.count else { break }
-            let offset = is64 ? u64(entry + 8) : u32(entry + 8)
-            let size = is64 ? u64(entry + 16) : u32(entry + 12)
-            guard offset + size <= bytes.count, size >= 32 else { continue }
-            let slice = bytes.subdata(in: offset..<(offset + size))
+            // Unsigned, so that a 64-bit value that doesn't fit in an Int is rejected before it is converted: the offset
+            // has to be inside the file, and the size inside the bytes that follow it.
+            let offset = is64 ? u64(entry + 8) : UInt64(u32(entry + 8))
+            let size = is64 ? u64(entry + 16) : UInt64(u32(entry + 12))
+            guard size >= 32, offset <= UInt64(bytes.count), size <= UInt64(bytes.count) - offset else { continue }
+            let slice = bytes.subdata(in: Int(offset)..<(Int(offset) + Int(size)))
             if slice.withUnsafeBytes({ $0.loadUnaligned(as: UInt32.self) }) == 0xFEED_FACF {
                 slices.append(Slice(bytes: slice))
             }

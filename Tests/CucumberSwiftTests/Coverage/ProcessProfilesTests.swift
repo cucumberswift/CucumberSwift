@@ -1090,12 +1090,14 @@ final class ProcessProfilesTests: XCTestCase {
         for is64 in [false, true] {
             let entrySize = is64 ? 32 : 20
             let offset = 16_384
-            var universal = Data(bigEndian(is64 ? 0xCAFE_BABF : 0xCAFE_BABE, bytes: 4) + bigEndian(2, bytes: 4))
-            // One Mach-O image, and one entry that points outside the file.
-            for (entryOffset, size) in [(offset, image.count), (1 << 30, 64)] {
+            var universal = Data(bigEndian(is64 ? 0xCAFE_BABF : 0xCAFE_BABE, bytes: 4) + bigEndian(5, bytes: 4))
+            // One Mach-O image, and entries that point outside the file, with the largest values that fit in the entry.
+            let largest: UInt64 = is64 ? UInt64.max : UInt64(UInt32.max)
+            let entries: [(UInt64, UInt64)] = [(UInt64(offset), UInt64(image.count)), (1 << 30, 64), (largest, 32), (UInt64(Int.max), 32), (16, largest)]
+            for (entryOffset, size) in entries {
                 universal.append(contentsOf: bigEndian(0, bytes: 8)) // cpu type and subtype
-                universal.append(contentsOf: bigEndian(UInt64(entryOffset), bytes: is64 ? 8 : 4))
-                universal.append(contentsOf: bigEndian(UInt64(size), bytes: is64 ? 8 : 4))
+                universal.append(contentsOf: bigEndian(entryOffset, bytes: is64 ? 8 : 4))
+                universal.append(contentsOf: bigEndian(size, bytes: is64 ? 8 : 4))
                 universal.append(contentsOf: [UInt8](repeating: 0, count: entrySize - 8 - (is64 ? 16 : 8)))
             }
             universal.append(contentsOf: [UInt8](repeating: 0, count: offset - universal.count))
