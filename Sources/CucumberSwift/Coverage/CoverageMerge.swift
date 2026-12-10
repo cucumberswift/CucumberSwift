@@ -140,20 +140,19 @@ struct CoverageMerge {
         return String(uri[start...])
     }
 
-    /// The names of the Swift files that runs from before CucumberSwift recorded the key name by different whole paths,
-    /// as from different checkout folders. Their features score apart until the runs are recorded again. A file is the
-    /// same file in another checkout when its folder's name, its name, and the feature's name and line are the same.
+    /// The names of the Swift files that runs from before CucumberSwift recorded the key name by more than one whole
+    /// path, with the same feature name and line. Those may be one file in different checkout folders, whose features
+    /// score apart until the runs are recorded again, or two files with one name in one checkout, which a path alone
+    /// can't tell from the first.
     var splitSwiftFiles: [String] {
         let key = Self.featureKeys(of: runs)
         var paths = [String: Set<String>]()
         for record in runs.flatMap({ $0.manifest.scenarios }) where record.featureKey == nil {
             guard let path = Self.absolutePath(key(record)), path.hasSuffix(".swift") else { continue }
-            let url = URL(fileURLWithPath: path)
-            let same = "\(url.deletingLastPathComponent().lastPathComponent)/\(url.lastPathComponent)\u{0}\(record.featureName)\u{0}\(record.featureLine ?? 1)"
-            paths[same, default: []].insert(path)
+            let name = URL(fileURLWithPath: path).lastPathComponent
+            paths["\(name)\u{0}\(record.featureName)\u{0}\(record.featureLine ?? 1)", default: []].insert(path)
         }
-        return Set(paths.filter { $0.value.count > 1 }.keys.map { String($0.prefix { $0 != "\u{0}" }.split(separator: "/").last ?? "") })
-            .sorted()
+        return Set(paths.filter { $0.value.count > 1 }.keys.map { String($0.prefix { $0 != "\u{0}" }) }).sorted()
     }
 
     /// The `run-<id>` folders among `folders`, and directly inside them, that have files but no
@@ -321,8 +320,9 @@ struct CoverageMerge {
         output("CucumberSwift coverage: \(CoverageReport.count(scenarioCount, "scenario")) from \(CoverageReport.count(runs.count, "run")) scored as one run\(repeated)")
         var hasError = false
         for name in splitSwiftFiles {
-            output("warning: \(name) was recorded in more than one checkout folder by a CucumberSwift that didn't record "
-                + "where a feature is from its project's root, so its features score apart. Run its tests again to merge them.")
+            output("warning: \(name) was recorded at more than one path by a CucumberSwift that didn't record where a feature is "
+                + "from its project's root. If those are one file in different checkout folders, its features score apart. "
+                + "Run its tests again to merge them.")
         }
         for feature in features {
             let report = CoverageReport.report(feature.part,

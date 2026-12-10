@@ -146,14 +146,19 @@ final class CoverageMergeCheckoutFolderTests: CoverageMergeTestCase {
         XCTAssertEqual(merged.features.map(\.part), serialParts(scenarios))
     }
 
-    // #599: two files of one checkout with the same name are two files, and there is nothing to run again.
-    func testRunsRecordedBeforeTheFeatureKeyOfTwoFilesWithOneNameInOneCheckoutSayNothing() throws {
-        let one = folder.appendingPathComponent("checkout/Tests/One/Feature.swift").path
-        let two = folder.appendingPathComponent("checkout/Tests/Two/Feature.swift").path
-        let merged = try CoverageMerge(runs: [
-            run(manifest(Array(scenarios[..<2]), order: functions, uri: one)),
-            run(manifest(Array(scenarios[2...]), order: functions, uri: two))
-        ])
-        XCTAssertEqual(merged.splitSwiftFiles, [])
+    // #599: a path alone can't tell two files of one name in one checkout from one file in two checkouts, so the
+    // warning says so.
+    func testRunsRecordedBeforeTheFeatureKeyOfFilesWithOneNameAtTwoPathsSayWhatTheyCanNotTell() throws {
+        for (one, two) in [("first/BasketFeature.swift", "second/BasketFeature.swift"),
+                           ("checkout/Tests/One/Feature.swift", "checkout/Tests/Two/Feature.swift")] {
+            let merged = try CoverageMerge(runs: [
+                run(manifest(Array(scenarios[..<2]), order: functions, uri: folder.appendingPathComponent(one).path)),
+                run(manifest(Array(scenarios[2...]), order: functions, uri: folder.appendingPathComponent(two).path))
+            ])
+            XCTAssertEqual(merged.splitSwiftFiles, [URL(fileURLWithPath: one).lastPathComponent], one)
+            var lines = [String]()
+            _ = merged.report { lines.append($0) }
+            XCTAssertTrue(lines.contains { $0.contains("If those are one file in different checkout folders") }, one)
+        }
     }
 }
