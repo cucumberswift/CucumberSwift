@@ -141,16 +141,19 @@ struct CoverageMerge {
     }
 
     /// The names of the Swift files that runs from before CucumberSwift recorded the key name by different whole paths,
-    /// as from different checkout folders. Their features score apart until the runs are recorded again.
+    /// as from different checkout folders. Their features score apart until the runs are recorded again. A file is the
+    /// same file in another checkout when its folder's name, its name, and the feature's name and line are the same.
     var splitSwiftFiles: [String] {
         let key = Self.featureKeys(of: runs)
         var paths = [String: Set<String>]()
         for record in runs.flatMap({ $0.manifest.scenarios }) where record.featureKey == nil {
-            let resolved = key(record)
-            guard let path = Self.absolutePath(resolved), path.hasSuffix(".swift") else { continue }
-            paths[URL(fileURLWithPath: path).lastPathComponent, default: []].insert(path)
+            guard let path = Self.absolutePath(key(record)), path.hasSuffix(".swift") else { continue }
+            let url = URL(fileURLWithPath: path)
+            let same = "\(url.deletingLastPathComponent().lastPathComponent)/\(url.lastPathComponent)\u{0}\(record.featureName)\u{0}\(record.featureLine ?? 1)"
+            paths[same, default: []].insert(path)
         }
-        return paths.filter { $0.value.count > 1 }.keys.sorted()
+        return Set(paths.filter { $0.value.count > 1 }.keys.map { String($0.prefix { $0 != "\u{0}" }.split(separator: "/").last ?? "") })
+            .sorted()
     }
 
     /// The `run-<id>` folders among `folders`, and directly inside them, that have files but no
@@ -371,14 +374,14 @@ extension CoverageMerge {
     }
 
     /// The key of each feature that `runs` ran. A run from before CucumberSwift recorded the key names a file outside a
-    /// test bundle by its whole path, which ends with the key that newer runs record for it, so those runs still merge.
+    /// test bundle by its whole path, as does a run whose source file wasn't in a project's folder. That path ends with
+    /// the key that other runs record for the file, so those runs still merge.
     static func featureKeys(of runs: [Run]) -> (CoverageManifest.ScenarioRecord) -> String {
-        let recorded = Set(runs.flatMap { $0.manifest.scenarios.compactMap(\.featureKey) })
+        let recorded = Set(runs.flatMap { $0.manifest.scenarios.compactMap(\.featureKey) }.filter { absolutePath($0) == nil })
         return { record in
-            if let key = record.featureKey { return key }
-            let key = featureKey(record.feature)
+            let key = record.featureKey ?? featureKey(record.feature)
             guard let path = absolutePath(key) else { return key }
-            return recorded.filter { $0 == path || path.hasSuffix("/\($0)") }.max { $0.count < $1.count } ?? key
+            return recorded.filter { path.hasSuffix("/\($0)") }.max { $0.count < $1.count } ?? key
         }
     }
 }

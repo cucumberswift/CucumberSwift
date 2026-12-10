@@ -135,4 +135,25 @@ final class CoverageMergeCheckoutFolderTests: CoverageMergeTestCase {
         ])
         XCTAssertEqual(merged.splitSwiftFiles, [])
     }
+
+    // #599: the same compiled feature with its source checkout there, and not there, has two stored keys.
+    func testAWholePathStoredAsTheKeyMergesWithTheKeyFromTheProjectsRootFolder() throws {
+        let file = try checkout("first")
+        let merged = try CoverageMerge(runs: [
+            run(manifest(Array(scenarios[..<2]), order: functions, uri: file, featureKey: CoverageMerge.recordedFeatureKey(file))),
+            run(manifest(Array(scenarios[2...]), order: functions, uri: file, featureKey: file))
+        ])
+        XCTAssertEqual(merged.features.map(\.part), serialParts(scenarios))
+    }
+
+    // #599: two files of one checkout with the same name are two files, and there is nothing to run again.
+    func testRunsRecordedBeforeTheFeatureKeyOfTwoFilesWithOneNameInOneCheckoutSayNothing() throws {
+        let one = folder.appendingPathComponent("checkout/Tests/One/Feature.swift").path
+        let two = folder.appendingPathComponent("checkout/Tests/Two/Feature.swift").path
+        let merged = try CoverageMerge(runs: [
+            run(manifest(Array(scenarios[..<2]), order: functions, uri: one)),
+            run(manifest(Array(scenarios[2...]), order: functions, uri: two))
+        ])
+        XCTAssertEqual(merged.splitSwiftFiles, [])
+    }
 }
