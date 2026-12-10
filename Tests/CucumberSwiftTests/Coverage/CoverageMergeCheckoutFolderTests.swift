@@ -48,14 +48,14 @@ final class CoverageMergeCheckoutFolderTests: CoverageMergeTestCase {
         XCTAssertEqual(CoverageMerge.stableName("$s4Shop6BasketC3addyySiF"), "$s4Shop6BasketC3addyySiF")
         func function(_ checkout: String) -> CoverageManifest.MeasuredFunction {
             .init(binary: "ShopTests",
-                  name: "\(checkout)/Sources/Basket.swift:\(mangled)",
+                  name: "/\(checkout)/Sources/Basket.swift:\(mangled)",
                   readableName: "Basket.name",
-                  file: "\(checkout)/Sources/Basket.swift",
+                  file: "/\(checkout)/Sources/Basket.swift",
                   line: 3,
                   regions: 2,
                   spans: nil)
         }
-        let renumbering = try CoverageMerge.renumber([[function("/a")], [function("/b/c")]])
+        let renumbering = try CoverageMerge.renumber([[function("a")], [function("b/c")]])
         XCTAssertEqual(renumbering.functions.count, 1)
         XCTAssertEqual(renumbering.maps, [[0, 1], [0, 1]])
     }
