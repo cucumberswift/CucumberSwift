@@ -95,4 +95,29 @@ class DSLBackgroundTests: XCTestCase {
         XCTAssertEqual(sc1.steps.map(\.keyword), [.given, .given, .when])
         XCTAssertTrue(sc1.steps.allSatisfy(\.canExecute))
     }
+
+    /// A scenario's hooks and observers see it start before its Background runs, as with a feature file, and its
+    /// Background steps have their own results, not ones that the other scenarios share.
+    func testTheBackgroundRunsInsideTheScenarioWithItsOwnStepResults() throws {
+        Cucumber.shared.reset()
+        var events = [String]()
+        BeforeScenario { events.append("before \($0.title)") }
+        Feature("F1") {
+            Background {
+                Given(I: events.append("background"))
+            }
+            Scenario("SC1") {
+                When(I: events.append("one"))
+            }
+            Scenario("SC2") {
+                When(I: events.append("two"))
+            }
+        }
+        Cucumber.shared.executeFeatures()
+
+        XCTAssertEqual(events, ["before SC1", "background", "one", "before SC2", "background", "two"])
+        let scenarios = try XCTUnwrap(Cucumber.shared.features.first?.scenarios)
+        XCTAssertTrue(scenarios.allSatisfy { scenario in scenario.steps.allSatisfy { $0.scenario === scenario && $0.result == .passed } })
+        XCTAssertEqual(scenarios.map { $0.steps.first?.scenario?.title }, ["SC1", "SC2"])
+    }
 }
