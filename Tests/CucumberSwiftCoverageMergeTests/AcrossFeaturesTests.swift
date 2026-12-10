@@ -183,7 +183,7 @@ final class AcrossFeaturesTests: XCTestCase {
 
     // #599: features written in the Swift DSL share a file, so only the feature's line tells them apart.
     func testAScenarioThatAScenarioInAnotherFeatureOfTheSameFileCoversGetsTheWarning() throws {
-        let file = "file:///b/Tests/Shop.swift"
+        let file = folder.appendingPathComponent("Shop.swift").absoluteString
         try writeRun(
             Spec(feature: "Shop", line: 3, name: "add", regions: [0, 1], featureLine: 1, file: file),
             Spec(feature: "Shop", line: 3, name: "add again", regions: [0, 1], featureLine: 20, file: file)
