@@ -274,13 +274,6 @@ final class CoverageRecorder {
         }
     }
 
-    private func featureKey(of feature: String) -> String {
-        if let key = featureKeys[feature] { return key }
-        let key = CoverageMerge.recordedFeatureKey(feature)
-        featureKeys[feature] = key
-        return key
-    }
-
     /// The code `scenario`, in `rule`, ran, as the manifest records it.
     static func coverage(of scenario: CoverageScores.Scenario, rule: ScenarioRule?) -> CoverageManifest.ScenarioCoverage {
         CoverageManifest.ScenarioCoverage(regions: scenario.regions.sorted(),
@@ -289,6 +282,13 @@ final class CoverageRecorder {
                                           group: scenario.group,
                                           rule: rule?.title,
                                           ruleLine: rule?.line)
+    }
+
+    private func featureKey(of feature: String) -> String {
+        if let key = featureKeys[feature] { return key }
+        let key = CoverageMerge.recordedFeatureKey(feature)
+        featureKeys[feature] = key
+        return key
     }
 
     /// The scores of the feature at `feature`, its URI, from the scenarios of it that ran: one for its
