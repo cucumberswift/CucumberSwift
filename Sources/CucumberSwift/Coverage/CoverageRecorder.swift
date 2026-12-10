@@ -6,6 +6,7 @@
 //  coverage reporter calls it with plain values, so it uses neither runner's types.
 //
 
+// swiftlint:disable file_length
 import Foundation
 
 /// Writes each scenario's code coverage to a file, and a manifest of the scenarios that ran, for
@@ -40,6 +41,16 @@ final class CoverageRecorder {
         var issueFile: URL?
     }
 
+    /// A scenario that finished, until its processes' work that follows its last step is counted.
+    private struct PendingScenario {
+        let finished: FinishedScenario
+        let snapshot: ProfileCounters.Snapshot
+        let backgroundCounts: [[UInt8]]?
+        var stepRuns: [CoverageScores.StepRun]
+        /// The counters when its last step ended.
+        let lastStepEnd: ProfileCounters.Snapshot?
+    }
+
     /// How long before a run starts the runs it deletes with `removesEarlierRuns` started, at least. The
     /// workers of one parallel run start seconds apart, so none deletes another's folder.
     static let earlierRunAge: TimeInterval = 60 * 60
@@ -47,13 +58,34 @@ final class CoverageRecorder {
     let folder: URL
     let runID: String
     private let startDate: Date
-    private let counters: ProfileCounters
+    private var counters: ProfileCounters
+    /// The processes that the tests launched with ``processEnvironment(name:binariesIn:)``, nil until one does.
+    private var processes: ProcessProfiles?
+    /// Whether a registered process's binaries are also looked for in the folders where Xcode builds the products. The
+    /// tests turn it off, to have a binary that no folder has.
+    var searchesBuildFolders = true
+    /// Why a process's code isn't measured because the folder for its raw profiles couldn't be created.
+    private var processesFolderProblem: String?
+    /// Whether the test bundle holds the code under test too, as `swift test` builds it, from the binaries in the
+    /// test process.
+    private var testBundleHoldsAllCode = false
     private var snapshot: ProfileCounters.Snapshot?
     /// What the counters gained during the running scenario's Background steps.
     private var backgroundCounts: [[UInt8]]?
     private var stepSnapshot: ProfileCounters.Snapshot?
     /// The regions each of the running scenario's steps after its Background ran.
     private var stepRuns = [CoverageScores.StepRun]()
+    /// The counters when the running scenario's last step ended, with processes.
+    private var lastStepEnd: ProfileCounters.Snapshot?
+    /// The counters when the Background finished. What a process does after that, before the first step starts, is
+    /// still the Background's.
+    private var backgroundEnd: ProfileCounters.Snapshot?
+    private var pending: PendingScenario?
+    /// The scenarios that finished before any process was registered, and so have no coverage yet: the position of
+    /// each in ``scenarios``, and the scenario. A process registered later gives them empty coverage.
+    private var withoutCoverage = [(index: Int, finished: FinishedScenario)]()
+    /// The counters' reading that ended the scenario written last.
+    private var flushedAt: ProfileCounters.Snapshot?
     private var scenarios = [ScenarioRecord]()
     private var features = [FeatureRecord]()
     private var problem: String?
@@ -70,17 +102,38 @@ final class CoverageRecorder {
     private var featureScenarios = [String: [(rule: ScenarioRule?, scenario: CoverageScores.Scenario)]]()
 
     var manifest: Manifest {
-        Manifest(
+        flushPending(settles: true)
+        let problem = self.problem ?? noBinaryProblem
+        return Manifest(
             run: runID,
             startDate: startDate,
             binaries: counters.binaries.map { Binary(path: $0.path, uuid: $0.uuid) },
-            scenarios: scenarios,
+            scenarios: problem == nil ? scenarios : [],
             features: features,
             problem: problem,
             scoresProblem: problem == nil ? scoresProblem : nil,
             measured: problem == nil ? measured : nil,
             settings: CoverageManifest.Settings(settings)
         )
+    }
+
+    /// Why no profile was written when no binary was built with code coverage: none in the test process, and none in
+    /// the processes the tests launched.
+    private var noBinaryProblem: String? {
+        guard counters.binaries.isEmpty else { return nil }
+        if let version = counters.unsupportedVersions.first {
+            return "The profile format of this test process is version \(version), and CucumberSwift writes version \(ProfileCounters.supportedVersion), the one of Xcode 26."
+        }
+        if processes != nil {
+            return "No binary in the test process, or in the processes it launched, was built with code coverage."
+                + " Turn on code coverage for the test target, or for the code those processes run."
+        }
+        return "No binary in the test process was built with code coverage. Turn on code coverage for the test target."
+    }
+
+    /// Why some code that the processes the tests launched ran isn't measured.
+    var processProblems: [String] {
+        (processes?.problems ?? []) + [processesFolderProblem].compactMap { $0 }
     }
 
     /// The coverage folder: `path` when given, else `_cucumberCoverage` in the folder that Bazel keeps a
@@ -107,6 +160,16 @@ final class CoverageRecorder {
         }
     }
 
+    /// The code `scenario`, in `rule`, ran, as the manifest records it.
+    static func coverage(of scenario: CoverageScores.Scenario, rule: ScenarioRule?) -> CoverageManifest.ScenarioCoverage {
+        CoverageManifest.ScenarioCoverage(regions: scenario.regions.sorted(),
+                                          backgroundRegions: scenario.backgroundRegions.sorted(),
+                                          steps: scenario.steps.map { .init(line: $0.line, regions: $0.regions.sorted()) },
+                                          group: scenario.group,
+                                          rule: rule?.title,
+                                          ruleLine: rule?.line)
+    }
+
     /// Where a feature's scenarios are kept: by its URI and the line of its `Feature:`, because features written
     /// in the Swift DSL can share one file, and so one URI.
     static func bucket(of feature: String, line: Int?) -> String {
@@ -130,12 +193,11 @@ final class CoverageRecorder {
         self.startDate = startDate
         self.counters = counters
         self.settings = settings
-        measureCode()
-        if let version = counters.unsupportedVersions.first, counters.binaries.isEmpty {
-            problem = "The profile format of this test process is version \(version), and CucumberSwift writes version \(ProfileCounters.supportedVersion), the one of Xcode 26."
-        } else if counters.binaries.isEmpty {
-            problem = "No binary in the test process was built with code coverage. Turn on code coverage for the test target."
-        }
+        // When the test bundle is the only binary, it holds the code under test too, as `swift test` builds it.
+        let mapped = counters.binaries.filter { $0.mapCanBeRead }
+        testBundleHoldsAllCode = !mapped.isEmpty && mapped.allSatisfy { $0.path.contains(".xctest/") }
+        scoresProblem = settings.scoresOffReason
+        measureCode(of: 0..<counters.binaries.count)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
@@ -143,23 +205,67 @@ final class CoverageRecorder {
         }
     }
 
-    /// Numbers the regions of the functions the scores measure, from every binary with a coverage map. A run
-    /// that doesn't score, as ``CoverageSettings/scoresOffReason`` says, still measures them, for
-    /// `cucumberswift-cli coverage merge`.
-    private func measureCode() {
-        scoresProblem = settings.scoresOffReason
+    /// The environment to launch a process with, so that the code it runs is measured: `LLVM_PROFILE_FILE` set to a
+    /// file in the run's `processes` folder, named after `name`. The binaries of the process are searched for in the
+    /// build folders, and in `folders`.
+    func processEnvironment(name: String, binariesIn folders: [URL]) -> [String: String] {
+        #if !canImport(MachO)
+        // Continuous mode, and the binaries that CucumberSwift reads, are Apple platforms' only.
+        return [:]
+        #else
+        guard problem == nil else { return [:] }
+        if processes == nil {
+            let created = ProcessProfiles(folder: folder.appendingPathComponent("processes", isDirectory: true))
+            do {
+                try FileManager.default.createDirectory(at: created.folder, withIntermediateDirectories: true)
+            } catch {
+                processesFolderProblem = "CucumberSwift couldn't create the folder for the raw profiles of the processes the tests"
+                    + " launch (\(created.folder.path)): \(error.localizedDescription). Their code isn't measured."
+                return [:]
+            }
+            if searchesBuildFolders { created.search(ProcessProfiles.buildFolders(binaries: counters.binaries.map(\.path))) }
+            processes = created
+            counters.readProcesses(created)
+            // The scenarios that finished before this one ran no code of a process, as far as anyone knows.
+            for (index, finished) in withoutCoverage {
+                scenarios[index].coverage = emptyCoverage(of: finished)
+                featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, emptyScenario(of: finished)))
+            }
+            withoutCoverage = []
+        }
+        processes?.search(folders)
+        return processes.map { ["LLVM_PROFILE_FILE": $0.profileFile(name: name)] } ?? [:]
+        #endif
+    }
+
+    /// Adds the binaries that the processes the tests launched loaded since the last call, and measures their code.
+    private func readProcesses() {
+        guard processes != nil, problem == nil else { return }
+        let added = counters.readNewProcessBinaries()
+        if !added.isEmpty {
+            measureCode(of: added)
+        }
+    }
+
+    /// Numbers the regions of the functions the scores measure, from each of the binaries at `indices` with a
+    /// coverage map, after those of the binaries before them. A run that doesn't score, as
+    /// ``CoverageSettings/scoresOffReason`` says, still measures them, for `cucumberswift-cli coverage merge`.
+    private func measureCode(of indices: Range<Int>) {
         #if canImport(Compression)
-        let mapped = counters.binaries.enumerated().filter { $0.element.map != nil }
+        let mapped = indices.filter { counters.binaries[$0].map != nil }
         guard !mapped.isEmpty else {
-            scoresProblem = counters.binaries.compactMap(\.mapProblem).first ?? scoresProblem
+            if code == nil {
+                scoresProblem = indices.compactMap { counters.binaries[$0].mapProblem }.first ?? scoresProblem
+            }
             return
         }
-        // When the test bundle is the only binary, it holds the code under test too, as `swift test`
-        // builds it.
-        let testBundleHoldsAllCode = mapped.allSatisfy { $0.element.path.contains(".xctest/") }
-        var measured = [MeasuredCode.Function]()
-        var listed = [CoverageManifest.MeasuredFunction]()
-        for (index, binary) in mapped {
+        if code == nil {
+            scoresProblem = settings.scoresOffReason
+        }
+        var measured = code?.functions ?? []
+        var listed = self.measured ?? []
+        for index in mapped {
+            let binary = counters.binaries[index]
             for function in binary.map?.functions ?? [] where !function.regions.isEmpty {
                 guard MeasuredCode.isMeasured(file: function.file,
                                               binary: binary.path,
@@ -205,14 +311,43 @@ final class CoverageRecorder {
     }
 
     func scenarioStarted() {
-        snapshot = problem == nil ? counters.snapshot() : nil
+        // The scenario that finished before this one gets the work its processes did since, as the counters now are.
+        flushedAt = nil
+        flushPending(settles: false)
+        let flushed = flushedAt
+        readProcesses()
+        // The reading that ended the scenario before this one starts this one. A binary found since has the counters
+        // that it has now.
+        snapshot = problem == nil ? (flushed.map(counters.snapshot(extending:)) ?? counters.snapshot()) : nil
         backgroundCounts = nil
         stepSnapshot = nil
         stepRuns = []
+        lastStepEnd = nil
+        backgroundEnd = nil
     }
 
     func stepStarted() {
-        stepSnapshot = problem == nil && code != nil ? counters.snapshot() : nil
+        readProcesses()
+        // A process can keep working after the step that started the work returns. Nothing else runs between two
+        // steps, so what the counters gained since the previous step ended counts toward that step.
+        // One reading ends the gap and starts the step, so that no counter's change falls between the two.
+        var start: ProfileCounters.Snapshot?
+        if let end = backgroundEnd, let counts = backgroundCounts {
+            let advanced = counters.advance(since: end)
+            backgroundCounts = ProfileCounters.combined(counts, advanced.gain)
+            start = advanced.end
+            backgroundEnd = nil
+        }
+        if let end = lastStepEnd, let last = stepRuns.last, code != nil {
+            let advanced = counters.advance(since: end)
+            stepRuns[stepRuns.count - 1] = CoverageScores.StepRun(line: last.line,
+                                                                  regions: last.regions.union(regions(ran: advanced.gain)))
+            start = advanced.end
+        }
+        lastStepEnd = nil
+        // Always, because a step can launch a process, and so add the code to measure, while it runs: the process's
+        // counters then count as gained since this snapshot, which has none of them.
+        stepSnapshot = problem == nil ? (start ?? counters.snapshot()) : nil
     }
 
     /// Notes the regions the step at `line` ran, unless it is one of the Background's.
@@ -220,33 +355,70 @@ final class CoverageRecorder {
         guard let snapshot = stepSnapshot else { return }
         stepSnapshot = nil
         guard !isBackground else { return }
-        stepRuns.append(CoverageScores.StepRun(line: line, regions: regions(ran: counters.differences(since: snapshot))))
+        readProcesses()
+        // One reading ends the step and starts the gap after it.
+        let advanced = counters.advance(since: snapshot)
+        stepRuns.append(CoverageScores.StepRun(line: line, regions: regions(ran: advanced.gain)))
+        lastStepEnd = processes == nil ? nil : advanced.end
     }
 
     /// Notes the code the running scenario ran so far: its Background steps, which have just finished.
     /// The redundancy leaves that code out.
     func backgroundFinished() {
-        guard let snapshot, code != nil else { return }
-        backgroundCounts = counters.differences(since: snapshot)
+        readProcesses()
+        // Even before any binary is known: a process the Background launched can have its first profile read at the
+        // first step, and what it counted since the scenario started is the Background's.
+        guard let snapshot else { return }
+        let advanced = counters.advance(since: snapshot)
+        backgroundCounts = advanced.gain
+        backgroundEnd = processes == nil ? nil : advanced.end
     }
 
-    /// Writes what the scenario covered, and keeps it for its feature's scores. A scenario is named after
-    /// its position in the run and its line, such as `S0003-L12`, so that its files sort in the order the
-    /// scenarios ran.
+    /// Notes that the scenario finished. With processes, the scenario is written at the next boundary, so that the
+    /// work its processes do after its last step counts toward it: see ``flushPending(settles:)``.
     func scenarioFinished(_ finished: FinishedScenario) {
         guard let snapshot, problem == nil else { return }
         self.snapshot = nil
+        pending = PendingScenario(finished: finished,
+                                  snapshot: snapshot,
+                                  backgroundCounts: backgroundCounts,
+                                  stepRuns: stepRuns,
+                                  lastStepEnd: lastStepEnd)
+        lastStepEnd = nil
+        if processes == nil { flushPending(settles: false) }
+    }
+
+    /// Writes what the finished scenario covered, and keeps it for its feature's scores. The work its processes did
+    /// since its last step ended counts toward that step and the scenario. A scenario is named after its position in
+    /// the run and its line, such as `S0003-L12`, so that its files sort in the order the scenarios ran.
+    ///
+    /// The next scenario starting is the boundary. With `settles`, which is for the end of a feature or the run,
+    /// when no scenario follows, it first waits for the processes' counters to stop changing.
+    private func flushPending(settles: Bool) {
+        guard var scenario = pending else { return }
+        pending = nil
+        if settles { counters.settleProcesses() }
+        readProcesses()
+        // One reading ends the last step's gap and the scenario, and starts the next scenario, so that no counter's
+        // change falls between them.
+        let reading = counters.snapshot()
+        flushedAt = reading
+        if let end = scenario.lastStepEnd, let last = scenario.stepRuns.last, code != nil {
+            scenario.stepRuns[scenario.stepRuns.count - 1] = CoverageScores.StepRun(
+                line: last.line, regions: last.regions.union(regions(ran: counters.differences(from: end, to: reading))))
+        }
+        let finished = scenario.finished
         let fileName = String(format: "S%04d-L%d", scenarios.count + 1, finished.line)
-        let counts = counters.differences(since: snapshot)
-        let scenario = code.map { _ in
+        let counts = counters.differences(from: scenario.snapshot, to: reading)
+        let scored = code.map { _ in
             CoverageScores.Scenario(name: finished.name,
                                     line: finished.line,
                                     tags: finished.tags,
                                     duration: finished.duration ?? 0,
                                     regions: regions(ran: counts),
                                     group: finished.group)
-                .with(backgroundRegions: backgroundCounts.map(regions(ran:)) ?? [])
-                .with(steps: stepRuns)
+                .with(backgroundRegions: scenario.backgroundCounts.map(regions(ran:)) ?? [])
+                .with(steps: scenario.stepRuns)
         }
         do {
             let profiles = try counters.writeProfiles(named: fileName, in: folder, counts: counts)
@@ -260,25 +432,18 @@ final class CoverageRecorder {
                 duration: finished.duration,
                 featureLine: finished.featureLine,
                 issueFile: finished.issueFile?.absoluteString,
-                coverage: scenario.map { Self.coverage(of: $0, rule: finished.rule) }
+                coverage: scored.map { Self.coverage(of: $0, rule: finished.rule) } ?? noCodeYet(finished)
             ))
+            if scored == nil, processes == nil { withoutCoverage.append((scenarios.count - 1, finished)) }
         } catch {
             problem = "Couldn't write the scenario's coverage: \(error)"
             return
         }
-        if let scenario {
-            featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, scenario))
+        // A scenario that finished before any process's code was found is in the feature's scores with no regions, as it is
+        // in the manifest, so that the two agree.
+        if let inFeature = scored ?? (processes == nil ? nil : emptyScenario(of: finished)) {
+            featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, inFeature))
         }
-    }
-
-    /// The code `scenario`, in `rule`, ran, as the manifest records it.
-    static func coverage(of scenario: CoverageScores.Scenario, rule: ScenarioRule?) -> CoverageManifest.ScenarioCoverage {
-        CoverageManifest.ScenarioCoverage(regions: scenario.regions.sorted(),
-                                          backgroundRegions: scenario.backgroundRegions.sorted(),
-                                          steps: scenario.steps.map { .init(line: $0.line, regions: $0.regions.sorted()) },
-                                          group: scenario.group,
-                                          rule: rule?.title,
-                                          ruleLine: rule?.line)
     }
 
     /// The scores of the feature at `feature`, its URI, from the scenarios of it that ran: one for its
@@ -286,6 +451,7 @@ final class CoverageRecorder {
     /// run has no scores, or none of the feature's scenarios ran.
     /// With `detections`, the redundancy also judges the scenarios by the mutants they detect.
     func featureFinished(feature: String, featureName: String, line: Int, detections: CoverageScores.Detections? = nil) -> [PartScores] {
+        flushPending(settles: true)
         guard let ran = featureScenarios.removeValue(forKey: Self.bucket(of: feature, line: line)),
               problem == nil, settings.scoresOffReason == nil, let code else { return [] }
         let parts = CoverageScores.parts(of: ran, code: code, isRedundancy: settings.isRedundancy, detections: detections)
@@ -316,6 +482,30 @@ final class CoverageRecorder {
 extension CoverageRecorder {
     /// The scenarios of the feature at `feature`, its URI, and `line`, that ran so far, with the regions each ran.
     func scenarios(of feature: String, line: Int) -> [CoverageScores.Scenario] {
-        featureScenarios[Self.bucket(of: feature, line: line)]?.map(\.scenario) ?? []
+        flushPending(settles: true)
+        return featureScenarios[Self.bucket(of: feature, line: line)]?.map(\.scenario) ?? []
+    }
+}
+
+// The empty coverage of a scenario that ran no code of a process.
+extension CoverageRecorder {
+    /// A scenario that finished before any process's code was found has no code to score, but `coverage merge`
+    /// still lists it, with no regions, so that it counts in the merged scenarios. Nil without processes.
+    private func noCodeYet(_ finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage? {
+        guard processes != nil else { return nil }
+        return emptyCoverage(of: finished)
+    }
+
+    private func emptyCoverage(of finished: FinishedScenario) -> CoverageManifest.ScenarioCoverage {
+        Self.coverage(of: emptyScenario(of: finished), rule: finished.rule)
+    }
+
+    private func emptyScenario(of finished: FinishedScenario) -> CoverageScores.Scenario {
+        CoverageScores.Scenario(name: finished.name,
+                                line: finished.line,
+                                tags: finished.tags,
+                                duration: finished.duration ?? 0,
+                                regions: [],
+                                group: finished.group)
     }
 }

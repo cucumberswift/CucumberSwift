@@ -145,11 +145,13 @@ struct CoverageReport {
     /// it's set.
     static func noMeasuredCodeCause(sources: [String]) -> String {
         guard sources.isEmpty else {
-            return "The code under test may run in another process, such as an app under UI test, or in files whose paths"
+            return "The code under test may run in another process, such as an app under UI test, which CucumberSwift measures only when you"
+            + " launch it with Cucumber.coverageEnvironment(forProcess:), or in files whose paths"
                 + " contain none of Cucumber.coverageSources: \(sources.joined(separator: ", ")). Set Cucumber.coverageSources,"
                 + " or CUCUMBER_COVERAGE_SOURCES, to parts of the paths of the files to measure."
         }
-        return "The code under test may run in another process, such as an app under UI test, or only in your tests' files,"
+        return "The code under test may run in another process, such as an app under UI test, which CucumberSwift measures only when you"
+            + " launch it with Cucumber.coverageEnvironment(forProcess:), or only in your tests' files,"
             + " which CucumberSwift measures only when Cucumber.coverageSources names them. Set Cucumber.coverageSources,"
             + " or CUCUMBER_COVERAGE_SOURCES, to parts of the paths of the files to measure."
     }

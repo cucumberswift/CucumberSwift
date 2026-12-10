@@ -109,4 +109,16 @@ extension Cucumber {
         get { CoverageSettings.storage.recordsIssuesInSuites }
         set { CoverageSettings.storage.recordsIssuesInSuites = newValue }
     }
+
+    /// The environment to launch a process with, so that the coverage scores measure the code it runs, such as an
+    /// app under UI test, or a host app that loads a plugin built with code coverage. Add it to the environment
+    /// you launch the process with, such as `XCUIApplication`'s `launchEnvironment`. It sets `LLVM_PROFILE_FILE`
+    /// to a file named after `name` in the run's folder. The process's binaries that were built with code coverage
+    /// write their counters to that file while the process runs, and CucumberSwift reads them at each step.
+    /// CucumberSwift finds those binaries in the folders that contain the test bundle, in the folders that Xcode
+    /// builds products in, and in `folders`. Returns an empty environment with ``coverage`` off. Call it in a step
+    /// or a hook. See <doc:Measuring-Code-Coverage>.
+    public static func coverageEnvironment(forProcess name: String, binariesIn folders: [URL] = []) -> [String: String] {
+        Cucumber.shared.reporters.lazy.compactMap { $0 as? CoverageReporter }.first?.processEnvironment(name: name, binariesIn: folders) ?? [:]
+    }
 }
