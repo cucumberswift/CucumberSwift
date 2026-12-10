@@ -66,6 +66,8 @@ final class CoverageRecorder {
     /// The functions the scores measure, as the manifest lists them for `cucumberswift-cli coverage merge`.
     private var measured: [CoverageManifest.MeasuredFunction]?
     private(set) var scoresProblem: String?
+    /// Each feature's ``CoverageMerge/recordedFeatureKey(_:)``, by its URI, which looks for its project's folder once.
+    private var featureKeys = [String: String]()
     /// The scenarios of each feature that hasn't finished, by its URI, for its scores.
     private var featureScenarios = [String: [(rule: ScenarioRule?, scenario: CoverageScores.Scenario)]]()
 
@@ -260,7 +262,8 @@ final class CoverageRecorder {
                 duration: finished.duration,
                 featureLine: finished.featureLine,
                 issueFile: finished.issueFile?.absoluteString,
-                coverage: scenario.map { Self.coverage(of: $0, rule: finished.rule) }
+                coverage: scenario.map { Self.coverage(of: $0, rule: finished.rule) },
+                featureKey: featureKey(of: finished.feature)
             ))
         } catch {
             problem = "Couldn't write the scenario's coverage: \(error)"
@@ -269,6 +272,13 @@ final class CoverageRecorder {
         if let scenario {
             featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, scenario))
         }
+    }
+
+    private func featureKey(of feature: String) -> String {
+        if let key = featureKeys[feature] { return key }
+        let key = CoverageMerge.recordedFeatureKey(feature)
+        featureKeys[feature] = key
+        return key
     }
 
     /// The code `scenario`, in `rule`, ran, as the manifest records it.

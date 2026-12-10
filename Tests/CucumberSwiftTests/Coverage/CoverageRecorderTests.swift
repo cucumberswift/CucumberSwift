@@ -131,6 +131,7 @@ final class CoverageRecorderTests: XCTestCase {
         let scenario = try XCTUnwrap(manifest.scenarios.first)
         XCTAssertEqual(scenario.featureLine, 2)
         XCTAssertEqual(scenario.issueFile, "file:///src/a.feature")
+        XCTAssertEqual(scenario.featureKey, CoverageMerge.recordedFeatureKey(featureURI))
         let coverage = try XCTUnwrap(scenario.coverage)
         XCTAssertEqual(coverage.rule, "Small numbers")
         XCTAssertEqual(coverage.ruleLine, 6)

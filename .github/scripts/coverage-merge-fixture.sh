@@ -5,6 +5,8 @@
 # - XCTest: one scenario at a time; with Xcode's parallel testing, in 3 workers; and in 2 shards, one
 #   for each tag, @shard1 and @shard2, as CUCUMBER_TAGS picks them.
 # - Swift Testing: one scenario at a time; and in the same 2 shards, run at the same time.
+#   The second shard of each runner runs from a copy of the fixture in another folder, where a feature written in
+#   the Swift DSL is another file, so the merge must find it the same feature (#599).
 # - Both runners in one `swift test` of the package, which writes a run folder for each.
 #
 # The merged scores of a run one scenario at a time must also be the ones its runner printed while it ran,
@@ -21,7 +23,8 @@ work="${1:-$(mktemp -d)}"
 derived="$work/DerivedData"
 coverage="$work/coverage"
 logs="$work/logs"
-rm -rf "$coverage" "$logs"
+other="$work/elsewhere/CoverageMergePackage"
+rm -rf "$coverage" "$logs" "$work/elsewhere"
 mkdir -p "$coverage" "$logs"
 keep="$root/.github/scripts/keep-package-resolved.sh"
 
@@ -59,18 +62,33 @@ run_tests() {
   fi
 }
 
-echo "Running the XCTest scenarios one at a time, in 3 workers, and in 2 shards"
+# A copy of the fixture in another folder, which the second shard of each runner runs from, built there with its
+# own DerivedData. A feature written in the Swift DSL is then in another file in each shard, and the merge must still
+# find it the same feature (#599). The copy's folder has the fixture's name, which CUCUMBER_COVERAGE_SOURCES names.
+mkdir -p "$other"
+rsync -a --exclude .build --exclude .swiftpm "$fixture/" "$other/"
+sed -i '' "s#path: \"\.\./\.\.\"#path: \"$root\"#" "$other/Package.swift"
+grep -qF "path: \"$root\"" "$other/Package.swift" || { echo "error: the copy's Package.swift doesn't name CucumberSwift's folder" >&2; exit 1; }
+echo "Building the fixture's tests again, in another checkout folder"
+(cd "$other" && derived="$work/DerivedData-elsewhere" && xcodebuild_tests build-for-testing) > "$logs/build-elsewhere.log" 2>&1 \
+  || { tail -50 "$logs/build-elsewhere.log"; exit 1; }
+# Runs the second shard from the other folder, which run_tests runs from the current folder, into $coverage/$1.
+run_elsewhere() {
+  (cd "$other" && derived="$work/DerivedData-elsewhere" && run_tests "$@")
+}
+
+echo "Running the XCTest scenarios one at a time, in 3 workers, and in 2 shards from 2 checkout folders"
 run_tests xctest-serial xctest-serial -only-testing:CalculatorXCTests -parallel-testing-enabled NO
 TEST_RUNNER_CUCUMBER_PARALLEL_TESTING=YES run_tests xctest-parallel xctest-parallel -only-testing:CalculatorXCTests \
   -parallel-testing-enabled YES -parallel-testing-worker-count 3
 TEST_RUNNER_CUCUMBER_TAGS=shard1 run_tests xctest-shards xctest-shard1 -only-testing:CalculatorXCTests -parallel-testing-enabled NO
-TEST_RUNNER_CUCUMBER_TAGS=shard2 run_tests xctest-shards xctest-shard2 -only-testing:CalculatorXCTests -parallel-testing-enabled NO
+TEST_RUNNER_CUCUMBER_TAGS=shard2 run_elsewhere xctest-shards xctest-shard2 -only-testing:CalculatorXCTests -parallel-testing-enabled NO
 
-echo "Running the Swift Testing scenarios one at a time, and in 2 shards at the same time"
+echo "Running the Swift Testing scenarios one at a time, and in 2 shards at the same time from 2 checkout folders"
 run_tests swift-serial swift-serial -only-testing:CalculatorSwiftTests
 TEST_RUNNER_CUCUMBER_TAGS=shard1 run_tests swift-shards swift-shard1 -only-testing:CalculatorSwiftTests &
 first=$!
-TEST_RUNNER_CUCUMBER_TAGS=shard2 run_tests swift-shards swift-shard2 -only-testing:CalculatorSwiftTests &
+TEST_RUNNER_CUCUMBER_TAGS=shard2 run_elsewhere swift-shards swift-shard2 -only-testing:CalculatorSwiftTests &
 second=$!
 wait "$first"
 wait "$second"
@@ -86,7 +104,7 @@ CUCUMBER_COVERAGE=YES CUCUMBER_COVERAGE_PATH="$coverage/swift-test" CUCUMBER_COV
 # differently.
 normalized() {
   local file=$1
-  sed -E -e 's/[0-9]+\.[0-9]+ ?s([^[:alnum:]]|$)/<time>\1/g' -e 's#^[^ ]*/([^/]+\.feature):#\1:#' "$file"
+  sed -E -e 's/[0-9]+\.[0-9]+ ?s([^[:alnum:]]|$)/<time>\1/g' -e 's#^[^ ]*/([^/]+\.(feature|swift)):#\1:#' "$file"
 }
 
 status=0
@@ -94,27 +112,27 @@ for way in xctest-serial xctest-parallel xctest-shards swift-serial swift-shards
   runs=$(find "$coverage/$way" -name manifest.json | wc -l | tr -d ' ')
   "$merge" coverage merge "$coverage/$way" > "$logs/$way.merged" || { cat "$logs/$way.merged"; echo "error: the merge of $way failed" >&2; exit 1; }
   echo "$way: $runs runs: $(head -1 "$logs/$way.merged")"
-  if ! grep -q "^CucumberSwift coverage: 10 scenarios from" "$logs/$way.merged"; then
-    echo "error: $way: the merge didn't score the fixture's 10 scenarios" >&2
+  if ! grep -q "^CucumberSwift coverage: 12 scenarios from" "$logs/$way.merged"; then
+    echo "error: $way: the merge didn't score the fixture's 12 scenarios" >&2
     status=1
   fi
   tail -n +2 "$logs/$way.merged" | normalized /dev/stdin > "$logs/$way.scores"
 done
-# Each shard must have run some of the scenarios, not all: merging runs that each ran all 10 would remove the
-# repeats and still score the same. So each shard's run is merged alone, and the counts add up to the 10.
+# Each shard must have run some of the scenarios, not all: merging runs that each ran all 12 would remove the
+# repeats and still score the same. So each shard's run is merged alone, and the counts add up to the 12.
 for way in xctest-shards swift-shards; do
   total=0
   for manifest in "$coverage/$way"/*/manifest.json; do
     count=$("$merge" coverage merge "$(dirname "$manifest")" | head -1 | sed -E 's/^CucumberSwift coverage: ([0-9]+) scenarios? from.*/\1/')
     echo "$way: $(basename "$(dirname "$manifest")") ran $count scenarios"
-    if [[ ! "$count" =~ ^[0-9]+$ ]] || [[ "$count" -eq 0 || "$count" -ge 10 ]]; then
-      echo "error: $way: a shard ran $count of the 10 scenarios, not some of them" >&2
+    if [[ ! "$count" =~ ^[0-9]+$ ]] || [[ "$count" -eq 0 || "$count" -ge 12 ]]; then
+      echo "error: $way: a shard ran $count of the 12 scenarios, not some of them" >&2
       status=1
     else
       total=$((total + count))
     fi
   done
-  [[ "$total" -eq 10 ]] || { echo "error: $way: the shards ran $total scenarios together, not the 10 without repeats" >&2; status=1; }
+  [[ "$total" -eq 12 ]] || { echo "error: $way: the shards ran $total scenarios together, not the 12 without repeats" >&2; status=1; }
 done
 # One swift test must have written a run folder for each runner, and merging them must score each runner's
 # features as the runner's serial run did: the lines of both serial runs, together.
@@ -151,9 +169,9 @@ same xctest-serial swift-serial
 # A run one scenario at a time printed each feature's and each Rule's summary as it went. The merge must print
 # the same ones, and the runners' issues, which both print in the same form (#531).
 for runner in xctest swift; do
-  grep -hE '^(CucumberSwift coverage: .*% of the code its scenarios ran|[^ ]*\.feature:[0-9]+: (warning|error): )' "$logs/$runner-serial.log" \
+  grep -hE '^(CucumberSwift coverage: .*% of the code its scenarios ran|[^ ]*\.(feature|swift):[0-9]+: (warning|error): )' "$logs/$runner-serial.log" \
     | normalized /dev/stdin | sort -u > "$logs/$runner-printed"
-  pattern='^CucumberSwift coverage: .*% of the code its scenarios ran|\.feature:[0-9]+: (warning|error): '
+  pattern='^CucumberSwift coverage: .*% of the code its scenarios ran|\.(feature|swift):[0-9]+: (warning|error): '
   grep -E "$pattern" "$logs/$runner-serial.scores" | sort -u > "$logs/$runner-expected"
   if [[ ! -s "$logs/$runner-printed" ]] || ! diff -u "$logs/$runner-expected" "$logs/$runner-printed"; then
     echo "error: the merge doesn't print what the $runner runner printed while its scenarios ran" >&2

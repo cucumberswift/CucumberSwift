@@ -72,7 +72,9 @@ class CoverageMergeTestCase: XCTestCase {
     func manifest(_ scenarios: [Ran],
                   order: [Function],
                   settings: CoverageSettings = CoverageSettings(),
-                  uri: String? = nil) -> CoverageManifest {
+                  uri: String? = nil,
+                  featureKey: String? = nil,
+                  featureLine: Int = 1) -> CoverageManifest {
         var first = [String: Int]()
         var next = 0
         for function in order {
@@ -90,14 +92,15 @@ class CoverageMergeTestCase: XCTestCase {
                                             tags: [],
                                             profiles: [],
                                             duration: ran.duration,
-                                            featureLine: 1,
+                                            featureLine: featureLine,
                                             issueFile: issueFile,
                                             coverage: .init(regions: numbers(ran.regions),
                                                             backgroundRegions: numbers(ran.background),
                                                             steps: ran.steps.map { .init(line: $0.line, regions: numbers($0.regions)) },
                                                             group: ran.group ?? "line \(ran.line)",
                                                             rule: ran.rule?.title,
-                                                            ruleLine: ran.rule?.line))
+                                                            ruleLine: ran.rule?.line),
+                                            featureKey: featureKey)
         }
         return CoverageManifest(run: UUID().uuidString,
                                 startDate: Date(),

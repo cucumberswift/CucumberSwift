@@ -35,6 +35,10 @@ struct CoverageMerge {
         let file: URL?
         let rule: ScenarioRule?
         let scenario: CoverageScores.Scenario
+
+        /// What tells the feature from every other: its key and its line, because features written in the Swift DSL
+        /// can share one file.
+        var featureID: String { "\(feature)\u{0}\(featureLine)" }
     }
 
     /// The functions of several runs of one build, and how each run's region numbers become the merged ones.
@@ -46,6 +50,14 @@ struct CoverageMerge {
         let spans: [[[Int]]?]
         /// For each run, the merged number of each of its regions, by the region's number in the run.
         let maps: [[Int]]
+    }
+
+    /// A feature: its key, and the line of its `Feature:`.
+    private struct FeatureID: Hashable, Comparable {
+        let key: String
+        let line: Int
+
+        static func < (lhs: Self, rhs: Self) -> Bool { (lhs.key, lhs.line) < (rhs.key, rhs.line) }
     }
 
     /// A function the runs measure, the same in every run of one build.
@@ -132,6 +144,49 @@ struct CoverageMerge {
         return String(uri[start...])
     }
 
+    /// The files whose folder is a project's root folder.
+    static let projectRootMarkers = ["Package.swift", ".git"]
+    /// The extensions of the folders whose parent is a project's root folder.
+    static let projectRootExtensions: Set<String> = ["xcodeproj", "xcworkspace"]
+
+    /// What names a feature in every run, as a run records it: its ``featureKey(_:)``, or for a file outside a test
+    /// bundle, such as the Swift file of a feature written in the Swift DSL, its path from the project's root folder:
+    /// the nearest folder above it with a `Package.swift`, an Xcode project or workspace, or a `.git`. That path is
+    /// the same in every checkout folder. A file in no project keeps its whole path.
+    static func recordedFeatureKey(_ uri: String) -> String {
+        let key = featureKey(uri)
+        guard key == uri, let path = absolutePath(uri) else { return key }
+        let fileManager = FileManager.default
+        var folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+        while folder.path != "/" {
+            let names = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+            if names.contains(where: { projectRootMarkers.contains($0) || projectRootExtensions.contains(URL(fileURLWithPath: $0).pathExtension) }) {
+                return String(path.dropFirst(folder.path.count).drop { $0 == "/" })
+            }
+            folder.deleteLastPathComponent()
+        }
+        return key
+    }
+
+    /// The path of `uri` when it is an absolute path or a `file:` URL.
+    private static func absolutePath(_ uri: String) -> String? {
+        if uri.hasPrefix("/") { return uri }
+        guard let url = URL(string: uri), url.isFileURL else { return nil }
+        return url.path
+    }
+
+    /// The key of each feature that `runs` ran. A run from before CucumberSwift recorded the key names a file outside a
+    /// test bundle by its whole path, which ends with the key that newer runs record for it, so those runs still merge.
+    static func featureKeys(of runs: [Run]) -> (CoverageManifest.ScenarioRecord) -> String {
+        let recorded = Set(runs.flatMap { $0.manifest.scenarios.compactMap(\.featureKey) })
+        return { record in
+            if let key = record.featureKey { return key }
+            let key = featureKey(record.feature)
+            guard let path = absolutePath(key) else { return key }
+            return recorded.filter { $0 == path || path.hasSuffix("/\($0)") }.max { $0.count < $1.count } ?? key
+        }
+    }
+
     /// The `run-<id>` folders among `folders`, and directly inside them, that have files but no
     /// `manifest.json`: runs that stopped before they finished. A folder with nothing in it isn't one.
     static func incompleteRunFolders(in folders: [URL]) -> [URL] {
@@ -171,14 +226,15 @@ struct CoverageMerge {
         var seen = Set<[String]>()
         var scenarios = [MergedScenario]()
         var repeated = 0
+        let featureKey = featureKeys(of: runs)
         for (run, map) in zip(runs, maps) {
             func number(_ regions: [Int]) -> Set<Int> {
                 Set(regions.compactMap { map.indices.contains($0) ? map[$0] : nil })
             }
             for record in run.manifest.scenarios {
                 guard let coverage = record.coverage else { continue }
-                let key = featureKey(record.feature)
-                guard seen.insert([key, "\(record.line)", record.name]).inserted else {
+                let key = featureKey(record)
+                guard seen.insert([key, "\(record.featureLine ?? 1)", "\(record.line)", record.name]).inserted else {
                     repeated += 1
                     continue
                 }
@@ -204,7 +260,15 @@ struct CoverageMerge {
     /// What names a function in every run of one build: its binary, name and file name. A file's folder is where
     /// it was built, which differs between machines.
     private static func identity(of function: CoverageManifest.MeasuredFunction) -> String {
-        "\(function.binary)\u{0}\(function.name)\u{0}\(URL(fileURLWithPath: function.file).lastPathComponent)"
+        "\(function.binary)\u{0}\(stableName(function.name))\u{0}\(URL(fileURLWithPath: function.file).lastPathComponent)"
+    }
+
+    /// A function's name in a coverage map, without the folder of its file. The name of a function that only its
+    /// file can call, such as a private one, starts with the file's path, `/Users/me/Shop/Sources/Basket.swift:$s…`,
+    /// which is somewhere else in each checkout folder (#599).
+    static func stableName(_ name: String) -> String {
+        guard let colon = name.firstIndex(of: ":"), name[..<colon].contains("/") else { return name }
+        return URL(fileURLWithPath: String(name[..<colon])).lastPathComponent + name[colon...]
     }
 
     /// Numbers the regions of the functions that `runs` measured again, as one build. Every run numbers its own
@@ -229,7 +293,7 @@ struct CoverageMerge {
                 let line = sharing[id, default: 0] > 1 ? function.line : nil
                 let slot = "\(id)\u{0}\(line.map(String.init) ?? "")"
                 let key = FunctionKey(binary: function.binary,
-                                      name: function.name,
+                                      name: Self.stableName(function.name),
                                       file: URL(fileURLWithPath: function.file).lastPathComponent,
                                       line: line,
                                       occurrence: occurrences[slot, default: 0])
@@ -271,7 +335,8 @@ struct CoverageMerge {
         scenarioCount = merged.scenarios.count
         repeatedCount = merged.repeated
 
-        let byFeature = Dictionary(grouping: merged.scenarios, by: \.feature)
+        // Features written in the Swift DSL can share one file, and so one key.
+        let byFeature = Dictionary(grouping: merged.scenarios) { FeatureID(key: $0.feature, line: $0.featureLine) }
         features = byFeature.keys.sorted().flatMap { key -> [FeatureScores] in
             let scenarios = byFeature[key] ?? []
             guard let first = scenarios.first else { return [] }

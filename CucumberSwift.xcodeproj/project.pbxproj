@@ -159,6 +159,7 @@
 		B5B0B8227175BC32F64C3B85 /* Language.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FD957A565ADF0989A4B9BA3 /* Language.swift */; };
 		B7AB9889896FEBC7BDFFF94B /* StubGeneratorToken.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68F8BB794347FC46B5DF34BF /* StubGeneratorToken.swift */; };
 		B88B1D9D81170AF1D1134A14 /* ScenarioList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 747EB9C87EC9A2DBD2D4E0B6 /* ScenarioList.swift */; };
+		B8D914C4491AC8C0BEABF798 /* CoverageMergeCheckoutFolderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1EDC3D21028530BD7723C8E /* CoverageMergeCheckoutFolderTests.swift */; };
 		B9B06EB33F57EC216D794C79 /* ScenarioState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2324AB83B082A9E31C20DB97 /* ScenarioState.swift */; };
 		BA944A8AFB051AFE435F5664 /* CoverageRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72CF567985A3C07CE34D23CD /* CoverageRecorder.swift */; };
 		BBA451C9237DC59103FEC6E2 /* StringExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12EDE24C1BB7489CC9DF22B1 /* StringExtensions.swift */; };
@@ -462,6 +463,7 @@
 		CC46D1F8D6D0D09695A09468 /* CoverageIssuesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverageIssuesTests.swift; sourceTree = "<group>"; };
 		CC62215E2D8AF7239062D9AC /* RuleDSL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleDSL.swift; sourceTree = "<group>"; };
 		CF18710609769A3FDE1EA646 /* AsyncStepRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncStepRunner.swift; sourceTree = "<group>"; };
+		D1EDC3D21028530BD7723C8E /* CoverageMergeCheckoutFolderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverageMergeCheckoutFolderTests.swift; sourceTree = "<group>"; };
 		D3636536E4D34D35DCDBDFE0 /* CoverageFlagsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverageFlagsTests.swift; sourceTree = "<group>"; };
 		D37DEF3781869D0B2555E6AF /* FeatureFlagsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureFlagsTests.swift; sourceTree = "<group>"; };
 		D479A7518B1E5990DFC8BEAE /* Features */ = {isa = PBXFileReference; path = Features; sourceTree = "<group>"; };
@@ -683,6 +685,7 @@
 				D3636536E4D34D35DCDBDFE0 /* CoverageFlagsTests.swift */,
 				CC46D1F8D6D0D09695A09468 /* CoverageIssuesTests.swift */,
 				B310733F5834F9EA7F1A005A /* CoverageMapTests.swift */,
+				D1EDC3D21028530BD7723C8E /* CoverageMergeCheckoutFolderTests.swift */,
 				1521CA749BA926E5FBEBA501 /* CoverageMergeRunsTests.swift */,
 				9CB8A0E792059904A1723419 /* CoverageMergeTestCase.swift */,
 				B09F5DF60106C8285D7ED865 /* CoverageMergeTests.swift */,
@@ -1270,6 +1273,7 @@
 				4DE2718E6F5ADBE9D9B71E92 /* CoverageFlagsTests.swift in Sources */,
 				C116D3692B2FE11897696100 /* CoverageIssuesTests.swift in Sources */,
 				CE8CB379026665774BE6199D /* CoverageMapTests.swift in Sources */,
+				B8D914C4491AC8C0BEABF798 /* CoverageMergeCheckoutFolderTests.swift in Sources */,
 				763509E919BF7A1A13286EA3 /* CoverageMergeRunsTests.swift in Sources */,
 				870BBB62049B3E58D6DD7A8F /* CoverageMergeTestCase.swift in Sources */,
 				2F43E54446F22F7798CCE29B /* CoverageMergeTests.swift in Sources */,

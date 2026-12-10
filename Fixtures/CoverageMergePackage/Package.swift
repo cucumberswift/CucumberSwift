@@ -17,7 +17,10 @@ let package = Package(
         .testTarget(
             name: "CalculatorXCTests",
             dependencies: ["Calculator", .product(name: "CucumberSwift", package: "CucumberSwift")],
-            resources: [.copy("Features")]),
+            resources: [.copy("Features")],
+            // In Swift 5, the DSL's `#file` is the Swift file's whole path, which is somewhere else in each checkout
+            // folder: the merge must still find the feature in both (#599).
+            swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(
             name: "CalculatorSwiftTests",
             dependencies: ["Calculator", .product(name: "CucumberSwiftTesting", package: "CucumberSwift")],

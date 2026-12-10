@@ -21,6 +21,7 @@ enum World {
 
 extension Cucumber: @retroactive StepImplementation {
     public func setupSteps() {
+        dividingFeature()
         Given("a calculator") { _, _ in
             World.calculator = Calculator()
         }

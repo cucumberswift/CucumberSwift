@@ -42,7 +42,7 @@ extension CoverageMerge {
     /// feature or Rule, which that feature's issues report already. A Scenario Outline's examples count as one
     /// group. Of scenarios that run the same code, the later one is the redundant one, as it is within a feature.
     func acrossFeatures() -> AcrossFeatures {
-        let ordered = scenarios.sorted { ($0.feature, $0.scenario.line) < ($1.feature, $1.scenario.line) }
+        let ordered = scenarios.sorted { ($0.feature, $0.featureLine, $0.scenario.line) < ($1.feature, $1.featureLine, $1.scenario.line) }
         // A group is one feature's: two features may each have a group named after the same line.
         func namespaced(_ merged: MergedScenario) -> CoverageScores.Scenario {
             let scenario = merged.scenario
@@ -51,7 +51,7 @@ extension CoverageMerge {
                                            tags: scenario.tags,
                                            duration: scenario.duration,
                                            regions: scenario.regions,
-                                           group: "\(merged.feature)\u{0}\(scenario.group)")
+                                           group: "\(merged.featureID)\u{0}\(scenario.group)")
                 .with(backgroundRegions: scenario.backgroundRegions)
         }
         struct Part: Hashable {
@@ -59,8 +59,8 @@ extension CoverageMerge {
             let rule: ScenarioRule?
         }
         var redundantInPart = Set<String>()
-        for part in Set(ordered.map { Part(feature: $0.feature, rule: $0.rule) }) {
-            let inPart = ordered.filter { $0.feature == part.feature && $0.rule == part.rule }.map(namespaced)
+        for part in Set(ordered.map { Part(feature: $0.featureID, rule: $0.rule) }) {
+            let inPart = ordered.filter { $0.featureID == part.feature && $0.rule == part.rule }.map(namespaced)
             redundantInPart.formUnion(CoverageScores.redundancy(of: inPart, detections: nil).redundantGroups)
         }
 
@@ -82,7 +82,7 @@ extension CoverageMerge {
             let first = group.members[0]
             // A Scenario Outline's examples are judged together, by the code they run all in all.
             let own = group.members.reduce(into: Set<Int>()) { $0.formUnion($1.scenario.countedRegions) }
-            let others = groups.filter { !excluded.contains($0.key) && $0.members[0].feature != first.feature }
+            let others = groups.filter { !excluded.contains($0.key) && $0.members[0].featureID != first.featureID }
                 .flatMap(\.members)
             let covered = others.reduce(into: Set<Int>()) { $0.formUnion($1.scenario.countedRegions) }
             guard !own.isEmpty, own.isSubset(of: covered) else { continue }
