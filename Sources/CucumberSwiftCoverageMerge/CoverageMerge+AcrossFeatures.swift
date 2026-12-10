@@ -112,3 +112,9 @@ extension CoverageMerge {
             + "about \(CoverageReport.seconds(result.wastedTime)) of \(CoverageReport.seconds(result.duration))")
     }
 }
+
+extension CoverageMerge.MergedScenario {
+    /// What tells the feature from every other: its key and its line, because features written in the Swift DSL can
+    /// share one file.
+    var featureID: String { "\(feature)\u{0}\(featureLine)" }
+}

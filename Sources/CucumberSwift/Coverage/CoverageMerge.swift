@@ -35,10 +35,6 @@ struct CoverageMerge {
         let file: URL?
         let rule: ScenarioRule?
         let scenario: CoverageScores.Scenario
-
-        /// What tells the feature from every other: its key and its line, because features written in the Swift DSL
-        /// can share one file.
-        var featureID: String { "\(feature)\u{0}\(featureLine)" }
     }
 
     /// The functions of several runs of one build, and how each run's region numbers become the merged ones.
