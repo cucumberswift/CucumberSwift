@@ -19,8 +19,14 @@ public enum ScenarioBuilder {
             }
         }
         let scenarios = scenarioDSLs.flatMap { $0.scenarios }
-        scenarios.forEach {
-            $0.steps.insert(contentsOf: backgroundSteps, at: 0)
+        // Each scenario gets its own copy of the Background's steps, as a feature file's scenario does, so that
+        // the scenario starts at its first Background step and the coverage scores count those steps as its
+        // Background's.
+        scenarios.forEach { scenario in
+            let background = backgroundSteps.map { $0.copy() }
+            background.forEach { $0.scenario = scenario }
+            scenario.steps.insert(contentsOf: background, at: 0)
+            scenario.backgroundStepCount += background.count
         }
         return scenarios + scenarioDSLs.compactMap { $0 as? Description }
     }

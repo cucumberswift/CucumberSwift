@@ -1,0 +1,4 @@
+# Lines `mise run test-fixtures` fails on in this fixture's test output. The Background of the feature written in
+# the Swift DSL is left out of each scenario's own code, so neither runner reports its step as redundant (#647).
+Tests/GradesXCTests/GradingInSwift.swift:35: warning: Redundant step
+Tests/GradesSwiftTests/GradingInSwift.swift:34: warning: Redundant step

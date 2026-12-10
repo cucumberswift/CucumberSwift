@@ -81,6 +81,7 @@ extension Cucumber {
                                           file: feature.sourcePath,
                                           line: scenario.location.line,
                                           column: scenario.location.column,
+                                          backgroundStepCount: scenario.backgroundStepCount,
                                           steps: DSLStep.gherkinSteps(scenario.dslSteps))
             let id = dsl.scenarios.count
             gherkin.dslID = id
@@ -193,6 +194,9 @@ extension GherkinScenario {
                                        testBundle: testBundle,
                                        line: line,
                                        column: column,
+                                       ruleTitle: ruleTitle,
+                                       ruleLine: ruleLine,
+                                       backgroundStepCount: backgroundStepCount,
                                        steps: steps)
         scenario.dslID = dslID
         scenario.dslIdentity = dslIdentity
