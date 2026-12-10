@@ -9,12 +9,29 @@
 // swiftlint:disable file_length
 import Foundation
 
+/// Each feature's ``CoverageMerge/recordedFeatureKey(_:)``, by its URI, so that a run looks for the project's folder of a
+/// feature file once.
+private final class FeatureKeys {
+    static let shared = FeatureKeys()
+    private let lock = NSLock()
+    private var keys = [String: String]()
+
+    func key(of feature: String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let key = keys[feature] { return key }
+        let key = CoverageMerge.recordedFeatureKey(feature)
+        keys[feature] = key
+        return key
+    }
+}
+
 /// Writes each scenario's code coverage to a file, and a manifest of the scenarios that ran, for
 /// ``Cucumber/coverage``.
 ///
 /// A run writes everything to a folder of its own, `run-<id>`, inside the coverage folder, so that the
 /// folders of several runs, such as the shards of one suite, can be collected in one place and merged.
-final class CoverageRecorder {
+final class CoverageRecorder { // swiftlint:disable:this type_body_length
     typealias Manifest = CoverageManifest
     typealias FeatureRecord = CoverageManifest.FeatureRecord
     typealias Binary = CoverageManifest.Binary
@@ -98,8 +115,6 @@ final class CoverageRecorder {
     /// The functions the scores measure, as the manifest lists them for `cucumberswift-cli coverage merge`.
     private var measured: [CoverageManifest.MeasuredFunction]?
     private(set) var scoresProblem: String?
-    /// Each feature's ``CoverageMerge/recordedFeatureKey(_:)``, by its URI, which looks for its project's folder once.
-    private var featureKeys = [String: String]()
     /// The scenarios of each feature that hasn't finished, by its URI, for its scores.
     private var featureScenarios = [String: [(rule: ScenarioRule?, scenario: CoverageScores.Scenario)]]()
 
@@ -435,7 +450,7 @@ final class CoverageRecorder {
                 featureLine: finished.featureLine,
                 issueFile: finished.issueFile?.absoluteString,
                 coverage: scored.map { Self.coverage(of: $0, rule: finished.rule) } ?? noCodeYet(finished),
-                featureKey: featureKey(of: finished.feature)
+                featureKey: FeatureKeys.shared.key(of: finished.feature)
             ))
             if scored == nil, processes == nil { withoutCoverage.append((scenarios.count - 1, finished)) }
         } catch {
@@ -447,13 +462,6 @@ final class CoverageRecorder {
         if let inFeature = scored ?? (processes == nil ? nil : emptyScenario(of: finished)) {
             featureScenarios[Self.bucket(of: finished.feature, line: finished.featureLine), default: []].append((finished.rule, inFeature))
         }
-    }
-
-    private func featureKey(of feature: String) -> String {
-        if let key = featureKeys[feature] { return key }
-        let key = CoverageMerge.recordedFeatureKey(feature)
-        featureKeys[feature] = key
-        return key
     }
 
     /// The scores of the feature at `feature`, its URI, from the scenarios of it that ran: one for its
