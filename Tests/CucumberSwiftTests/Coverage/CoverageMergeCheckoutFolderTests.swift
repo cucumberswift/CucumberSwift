@@ -112,4 +112,27 @@ final class CoverageMergeCheckoutFolderTests: CoverageMergeTestCase {
         XCTAssertEqual(merged.features.map(\.featureLine), [1, 1, 40, 40])
         XCTAssertEqual(merged.features.map(\.part), serialParts(scenarios) + serialParts(scenarios))
     }
+
+    // #599: runs from before the key was recorded can't tell the checkout folders apart, so the merge says to run again.
+    func testRunsRecordedBeforeTheFeatureKeyFromTwoCheckoutFoldersSayToRunAgain() throws {
+        let first = try checkout("first")
+        let second = try checkout("second")
+        let merged = try CoverageMerge(runs: [
+            run(manifest(Array(scenarios[..<2]), order: functions, uri: first)),
+            run(manifest(Array(scenarios[2...]), order: functions, uri: second))
+        ])
+        XCTAssertEqual(merged.splitSwiftFiles, ["BasketFeature.swift"])
+        var lines = [String]()
+        _ = merged.report { lines.append($0) }
+        XCTAssertEqual(lines.filter { $0.hasPrefix("warning: BasketFeature.swift") }.count, 1)
+    }
+
+    func testRunsRecordedBeforeTheFeatureKeyFromOneCheckoutFolderSayNothing() throws {
+        let file = try checkout("first")
+        let merged = try CoverageMerge(runs: [
+            run(manifest(Array(scenarios[..<2]), order: functions, uri: file)),
+            run(manifest(Array(scenarios[2...]), order: functions, uri: file))
+        ])
+        XCTAssertEqual(merged.splitSwiftFiles, [])
+    }
 }

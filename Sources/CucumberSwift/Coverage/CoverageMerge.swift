@@ -183,6 +183,19 @@ struct CoverageMerge {
         }
     }
 
+    /// The names of the Swift files that runs from before CucumberSwift recorded the key name by different whole paths,
+    /// as from different checkout folders. Their features score apart until the runs are recorded again.
+    var splitSwiftFiles: [String] {
+        let key = Self.featureKeys(of: runs)
+        var paths = [String: Set<String>]()
+        for record in runs.flatMap({ $0.manifest.scenarios }) where record.featureKey == nil {
+            let resolved = key(record)
+            guard let path = Self.absolutePath(resolved), path.hasSuffix(".swift") else { continue }
+            paths[URL(fileURLWithPath: path).lastPathComponent, default: []].insert(path)
+        }
+        return paths.filter { $0.value.count > 1 }.keys.sorted()
+    }
+
     /// The `run-<id>` folders among `folders`, and directly inside them, that have files but no
     /// `manifest.json`: runs that stopped before they finished. A folder with nothing in it isn't one.
     static func incompleteRunFolders(in folders: [URL]) -> [URL] {
@@ -347,6 +360,10 @@ struct CoverageMerge {
         let repeated = repeatedCount == 0 ? "" : ", \(CoverageReport.count(repeatedCount, "scenario")) that ran again scored once"
         output("CucumberSwift coverage: \(CoverageReport.count(scenarioCount, "scenario")) from \(CoverageReport.count(runs.count, "run")) scored as one run\(repeated)")
         var hasError = false
+        for name in splitSwiftFiles {
+            output("warning: \(name) was recorded in more than one checkout folder by a CucumberSwift that didn't record "
+                + "where a feature is from its project's root, so its features score apart. Run its tests again to merge them.")
+        }
         for feature in features {
             let report = CoverageReport.report(feature.part,
                                                featureName: feature.featureName,
