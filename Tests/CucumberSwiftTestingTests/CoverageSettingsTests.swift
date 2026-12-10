@@ -16,6 +16,13 @@ extension CucumberTests {
     @Suite(.serialized) struct CoverageSettingsTests {
         private static let folder = FileManager.default.temporaryDirectory
 
+        @Test @MainActor func theEnvironmentForAProcessIsEmptyWithCoverageOff() {
+            Cucumber.coverage = false
+            defer { Cucumber.coverage = nil }
+            #expect(Cucumber.coverageEnvironment(forProcess: "App").isEmpty)
+            #expect(Cucumber.coverageEnvironment(forProcess: "App", binariesIn: [Self.folder]).isEmpty)
+        }
+
         @Test func coverageIsReadAsCucumberSwiftReadsAFeatureFlag() {
             defer { Cucumber.coverage = nil }
             let key = "CUCUMBER_COVERAGE"

@@ -171,8 +171,21 @@ struct CoverageMap {
          data: UnsafeRawBufferPointer,
          counters: UnsafeRawBufferPointer,
          names: UnsafeRawBufferPointer) throws {
+        let countersStart = data.baseAddress.flatMap { dataBase in counters.baseAddress.map { $0 - dataBase } }
+        try self.init(covmap: covmap, covfun: covfun, data: data, countersDelta: countersStart, countersSize: counters.count, names: names)
+    }
+
+    /// Decodes the map as ``init(covmap:covfun:data:counters:names:)`` does, with the counters given by where they
+    /// start, `countersDelta` bytes from the start of `data`, and their size in bytes, as a raw profile's header gives
+    /// them. Nil `countersDelta` finds no counters.
+    init(covmap: UnsafeRawBufferPointer,
+         covfun: UnsafeRawBufferPointer,
+         data: UnsafeRawBufferPointer,
+         countersDelta: Int?,
+         countersSize: Int,
+         names: UnsafeRawBufferPointer) throws {
         let files = try Self.decodeFilenames(covmap)
-        let firstCounters = Self.firstCounters(data: data, counters: counters)
+        let firstCounters = countersDelta.map { Self.firstCounters(data: data, countersDelta: $0, countersSize: countersSize) } ?? [:]
         let functionNames = Self.decodeNames(names)
         functions = try Self.decodeFunctions(covfun, files: files) { nameRef, hash in
             (functionNames[nameRef] ?? "", firstCounters[Key(nameRef: nameRef, hash: hash)])
@@ -188,17 +201,17 @@ extension CoverageMap {
     // MARK: - Reading
 
     /// Each function's first counter, by its name reference and hash, from the `__llvm_prf_data` records.
-    /// A record holds its counters' address relative to itself, at byte 16.
-    private static func firstCounters(data: UnsafeRawBufferPointer, counters: UnsafeRawBufferPointer) -> [Key: Int] {
-        guard let dataBase = data.baseAddress, let countersBase = counters.baseAddress else { return [:] }
+    /// A record holds its counters' address relative to itself, at byte 16, and the counters start `countersDelta`
+    /// bytes from the first record.
+    private static func firstCounters(data: UnsafeRawBufferPointer, countersDelta: Int, countersSize: Int) -> [Key: Int] {
         let recordSize = 64
         var result = [Key: Int]()
         for offset in stride(from: 0, through: data.count - recordSize, by: recordSize) {
             let nameRef = data.loadUnaligned(fromByteOffset: offset, as: UInt64.self)
             let hash = data.loadUnaligned(fromByteOffset: offset + 8, as: UInt64.self)
             let relative = data.loadUnaligned(fromByteOffset: offset + 16, as: Int.self)
-            let start = (dataBase + offset + relative) - countersBase
-            guard start >= 0, start % 8 == 0, start < counters.count else { continue }
+            let start = offset &+ relative &- countersDelta
+            guard start >= 0, start % 8 == 0, start < countersSize else { continue }
             result[Key(nameRef: nameRef, hash: hash)] = start / 8
         }
         return result

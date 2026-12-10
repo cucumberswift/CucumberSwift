@@ -232,7 +232,8 @@ final class CoverageReportTests: XCTestCase {
         XCTAssertEqual(issue.kind, .coverage)
         XCTAssertEqual(issue.line, 1)
         XCTAssertEqual(issue.message, "Feature coverage: its scenarios ran no measured code, so it has no scores."
-            + " The code under test may run in another process, such as an app under UI test, or only in your tests' files,"
+            + " The code under test may run in another process, such as an app under UI test, which CucumberSwift measures only when you"
+            + " launch it with Cucumber.coverageEnvironment(forProcess:), or only in your tests' files,"
             + " which CucumberSwift measures only when Cucumber.coverageSources names them. Set Cucumber.coverageSources,"
             + " or CUCUMBER_COVERAGE_SOURCES, to parts of the paths of the files to measure.")
     }
@@ -243,7 +244,8 @@ final class CoverageReportTests: XCTestCase {
         let issue = try XCTUnwrap(unmeasured(settings).issues(file: file, line: 12, subject: "Rule").first)
         XCTAssertEqual(issue.line, 12)
         XCTAssertEqual(issue.message, "Rule coverage: its scenarios ran no measured code, so it has no scores."
-            + " The code under test may run in another process, such as an app under UI test, or in files whose paths"
+            + " The code under test may run in another process, such as an app under UI test, which CucumberSwift measures only when you"
+            + " launch it with Cucumber.coverageEnvironment(forProcess:), or in files whose paths"
             + " contain none of Cucumber.coverageSources: Sources/Checkout, Sources/Payments. Set Cucumber.coverageSources,"
             + " or CUCUMBER_COVERAGE_SOURCES, to parts of the paths of the files to measure.")
     }

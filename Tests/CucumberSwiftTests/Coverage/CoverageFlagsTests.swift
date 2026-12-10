@@ -19,7 +19,13 @@ final class CoverageFlagsTests: XCTestCase {
         Cucumber.redundancyErrorLevel = nil
         Cucumber.redundantStepWarningLevel = nil
         Cucumber.coverageSources = nil
+        Cucumber.coverage = nil
         super.tearDown()
+    }
+
+    func testTheEnvironmentForAProcessIsEmptyWithCoverageOff() {
+        Cucumber.coverage = false
+        XCTAssertEqual(Cucumber.coverageEnvironment(forProcess: "App"), [:])
     }
 
     func testTheDefaults() {
