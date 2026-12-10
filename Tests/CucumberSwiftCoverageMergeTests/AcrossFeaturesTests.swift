@@ -190,7 +190,8 @@ final class AcrossFeaturesTests: XCTestCase {
         )
         let warnings = try output(acrossFeatures: true).filter { $0.contains("other features") && $0.contains(": warning:") }
         XCTAssertEqual(warnings.count, 1)
-        XCTAssertTrue(warnings[0].contains("Scenario \"add again\""), warnings[0])
+        let warning = try XCTUnwrap(warnings.first)
+        XCTAssertTrue(warning.contains("Scenario \"add again\""), warning)
     }
 
     func testAScenarioThatIsRedundantWithinItsOwnFeatureIsLeftToThatFeature() throws {
