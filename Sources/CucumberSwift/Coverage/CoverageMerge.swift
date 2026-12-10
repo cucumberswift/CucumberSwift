@@ -140,49 +140,6 @@ struct CoverageMerge {
         return String(uri[start...])
     }
 
-    /// The files whose folder is a project's root folder.
-    static let projectRootMarkers = ["Package.swift", ".git"]
-    /// The extensions of the folders whose parent is a project's root folder.
-    static let projectRootExtensions: Set<String> = ["xcodeproj", "xcworkspace"]
-
-    /// What names a feature in every run, as a run records it: its ``featureKey(_:)``, or for a file outside a test
-    /// bundle, such as the Swift file of a feature written in the Swift DSL, its path from the project's root folder:
-    /// the nearest folder above it with a `Package.swift`, an Xcode project or workspace, or a `.git`. That path is
-    /// the same in every checkout folder. A file in no project keeps its whole path.
-    static func recordedFeatureKey(_ uri: String) -> String {
-        let key = featureKey(uri)
-        guard key == uri, let path = absolutePath(uri) else { return key }
-        let fileManager = FileManager.default
-        var folder = URL(fileURLWithPath: path).deletingLastPathComponent()
-        while folder.path != "/" {
-            let names = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
-            if names.contains(where: { projectRootMarkers.contains($0) || projectRootExtensions.contains(URL(fileURLWithPath: $0).pathExtension) }) {
-                return String(path.dropFirst(folder.path.count).drop { $0 == "/" })
-            }
-            folder.deleteLastPathComponent()
-        }
-        return key
-    }
-
-    /// The path of `uri` when it is an absolute path or a `file:` URL.
-    private static func absolutePath(_ uri: String) -> String? {
-        if uri.hasPrefix("/") { return uri }
-        guard let url = URL(string: uri), url.isFileURL else { return nil }
-        return url.path
-    }
-
-    /// The key of each feature that `runs` ran. A run from before CucumberSwift recorded the key names a file outside a
-    /// test bundle by its whole path, which ends with the key that newer runs record for it, so those runs still merge.
-    static func featureKeys(of runs: [Run]) -> (CoverageManifest.ScenarioRecord) -> String {
-        let recorded = Set(runs.flatMap { $0.manifest.scenarios.compactMap(\.featureKey) })
-        return { record in
-            if let key = record.featureKey { return key }
-            let key = featureKey(record.feature)
-            guard let path = absolutePath(key) else { return key }
-            return recorded.filter { $0 == path || path.hasSuffix("/\($0)") }.max { $0.count < $1.count } ?? key
-        }
-    }
-
     /// The names of the Swift files that runs from before CucumberSwift recorded the key name by different whole paths,
     /// as from different checkout folders. Their features score apart until the runs are recorded again.
     var splitSwiftFiles: [String] {
@@ -377,6 +334,52 @@ struct CoverageMerge {
             }
         }
         return hasError
+    }
+}
+
+// The key that names a feature in every run, whatever the checkout folder of a run (#599).
+extension CoverageMerge {
+    /// The files whose folder is a project's root folder.
+    static let projectRootMarkers = ["Package.swift", ".git"]
+    /// The extensions of the folders whose parent is a project's root folder.
+    static let projectRootExtensions: Set<String> = ["xcodeproj", "xcworkspace"]
+
+    /// What names a feature in every run, as a run records it: its ``featureKey(_:)``, or for a file outside a test
+    /// bundle, such as the Swift file of a feature written in the Swift DSL, its path from the project's root folder:
+    /// the nearest folder above it with a `Package.swift`, an Xcode project or workspace, or a `.git`. That path is
+    /// the same in every checkout folder. A file in no project keeps its whole path.
+    static func recordedFeatureKey(_ uri: String) -> String {
+        let key = featureKey(uri)
+        guard key == uri, let path = absolutePath(uri) else { return key }
+        let fileManager = FileManager.default
+        var folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+        while folder.path != "/" {
+            let names = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+            if names.contains(where: { projectRootMarkers.contains($0) || projectRootExtensions.contains(URL(fileURLWithPath: $0).pathExtension) }) {
+                return String(path.dropFirst(folder.path.count).drop { $0 == "/" })
+            }
+            folder.deleteLastPathComponent()
+        }
+        return key
+    }
+
+    /// The path of `uri` when it is an absolute path or a `file:` URL.
+    private static func absolutePath(_ uri: String) -> String? {
+        if uri.hasPrefix("/") { return uri }
+        guard let url = URL(string: uri), url.isFileURL else { return nil }
+        return url.path
+    }
+
+    /// The key of each feature that `runs` ran. A run from before CucumberSwift recorded the key names a file outside a
+    /// test bundle by its whole path, which ends with the key that newer runs record for it, so those runs still merge.
+    static func featureKeys(of runs: [Run]) -> (CoverageManifest.ScenarioRecord) -> String {
+        let recorded = Set(runs.flatMap { $0.manifest.scenarios.compactMap(\.featureKey) })
+        return { record in
+            if let key = record.featureKey { return key }
+            let key = featureKey(record.feature)
+            guard let path = absolutePath(key) else { return key }
+            return recorded.filter { $0 == path || path.hasSuffix("/\($0)") }.max { $0.count < $1.count } ?? key
+        }
     }
 }
 
