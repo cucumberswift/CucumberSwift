@@ -128,6 +128,29 @@ public class Step: CustomStringConvertible {
         }
     }
 
+    /// A step that runs what `step` runs, with no scenario and no result yet, for a scenario of the Swift DSL
+    /// that runs its Background's steps as its own.
+    init(copying step: Step) {
+        language = step.language
+        location = step.location
+        match = step.match
+        keyword = step.keyword
+        tags = step.tags
+        dataTable = step.dataTable
+        docString = step.docString
+        tokens = step.tokens
+        sourceLine = step.sourceLine
+        sourceFile = step.sourceFile
+        continueAfterFailure = step.continueAfterFailure
+        execute = step.execute
+        executeAsync = step.executeAsync
+        executeSelector = step.executeSelector
+        executeClass = step.executeClass
+        executeInstance = step.executeInstance
+        matchesExpression = step.matchesExpression
+        matchingDefinitions = step.matchingDefinitions
+    }
+
     func addPrimaryKeyword(_ keyword: Keyword) throws {
         guard Keyword.primaryKeywords.contains(keyword) else {
             throw Keyword.KeywordError.notPrimaryKeyword
