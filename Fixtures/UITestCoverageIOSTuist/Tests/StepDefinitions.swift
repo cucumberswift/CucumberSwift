@@ -34,7 +34,9 @@ extension Cucumber: @retroactive StepImplementation {
             // Shows in the log which raw profiles the app wrote.
             if let file = launchEnvironment["LLVM_PROFILE_FILE"] {
                 let folder = URL(fileURLWithPath: file).deletingLastPathComponent().path
-                print("Files in \(folder): \((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])")
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+                let sizes = names.map { "\($0) \((try? FileManager.default.attributesOfItem(atPath: folder + "/" + $0)[.size] as? Int) ?? -1) bytes" }
+                print("Files in \(folder): \(sizes)")
             }
         }
     }

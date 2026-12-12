@@ -81,6 +81,8 @@ private final class ProfileFile {
     private var next = 0
     /// The file's size when the raw profile at ``next`` was incomplete, or -1.
     private var incompleteAt = -1
+    /// The file's size when it ended with a raw profile that the runtime hadn't finished writing, or nil when it didn't.
+    var incompleteSize: Int? { incompleteAt >= 0 ? incompleteAt : nil }
 
     /// The file isn't kept open between reads, so that a run that launches many processes doesn't use a
     /// descriptor for each of them.
@@ -264,6 +266,7 @@ final class ProcessProfiles {
 
     /// The start of the problem that a raw profile matches no binary, which is removed once every one matches.
     private static let unreadableBaseline = "a process that the tests launched has counters that can't be read, so its code isn't scored"
+    private static let incompleteProfile = " is incomplete at"
     private static let missingBinary = "a process that the tests launched has a binary built with code coverage that isn't in"
 
     /// The folder the processes write their raw profiles in.
@@ -413,6 +416,12 @@ final class ProcessProfiles {
         if unbaselined.isEmpty { problems.removeAll { $0 == Self.unreadableBaseline } }
         for file in files.values where file.unreadable {
             note("the file \(file.url.lastPathComponent) of a process that the tests launched can't be read, so its code isn't measured")
+        }
+        problems.removeAll { $0.contains(Self.incompleteProfile) }
+        for file in files.values {
+            guard let size = file.incompleteSize else { continue }
+            note("the file \(file.url.lastPathComponent) of a process that the tests launched ends with a raw profile that\(Self.incompleteProfile) \(size) bytes,"
+                + " so its code isn't measured")
         }
     }
 

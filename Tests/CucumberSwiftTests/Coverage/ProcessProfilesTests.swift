@@ -1001,10 +1001,13 @@ final class ProcessProfilesTests: XCTestCase {
         let file = processes.folder.appendingPathComponent("App-1.profraw")
         try profile.prefix(200).write(to: file)
         XCTAssertEqual(processes.readNewBinaries().count, 0)
-        XCTAssertEqual(processes.problems, [])
+        XCTAssertEqual(processes.problems.count, 1)
+        XCTAssertTrue(processes.problems[0].contains("App-1.profraw"))
+        XCTAssertTrue(processes.problems[0].contains("ends with a raw profile that is incomplete at 200 bytes"))
         try profile.write(to: file)
         XCTAssertEqual(processes.readNewBinaries().count, 0)
         XCTAssertEqual(processes.problems.count, 1, "The complete profile is of a binary that isn't in a build folder.")
+        XCTAssertFalse(processes.problems[0].contains("incomplete"))
     }
 
     func testAProfileAfterAnEmptyPageIsStillFound() throws {
