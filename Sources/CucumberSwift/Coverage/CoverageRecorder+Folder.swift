@@ -40,7 +40,8 @@ extension CoverageRecorder {
             try fileManager.createDirectory(at: wanted, withIntermediateDirectories: true)
             return RunFolder(folder: wanted, notice: nil, problem: nil)
         } catch {
-            let problem = "Couldn't create \(wanted.path): \(error.localizedDescription)"
+            let reason = error.localizedDescription.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let problem = "Couldn't create \(wanted.path): \(reason)"
             guard let fallback else { return RunFolder(folder: wanted, notice: nil, problem: problem) }
             let used = fallback.appendingPathComponent("run-\(runID)")
             guard (try? fileManager.createDirectory(at: used, withIntermediateDirectories: true)) != nil else {

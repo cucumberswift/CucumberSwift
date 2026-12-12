@@ -75,10 +75,6 @@ final class CoverageReporter: CucumberTestObserver {
         for notice in recorder.notices + recorder.processProblems {
             output("CucumberSwift coverage: \(notice)")
         }
-        // TEMPORARY (#632)
-        if ProcessInfo.processInfo.environment["CUCUMBER_COVERAGE_DEBUG"] != nil {
-            recorder.processDebugReport().forEach { output("CucumberSwift coverage: \($0)") }
-        }
         if let problem = recorder.manifest.problem ?? recorder.manifest.scoresProblem.map({ "No scores: \($0)." }) {
             output("CucumberSwift coverage: \(problem)")
         } else if recorder.manifest.ranNoMeasuredCode {
