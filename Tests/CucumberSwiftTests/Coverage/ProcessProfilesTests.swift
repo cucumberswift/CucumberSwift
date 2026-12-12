@@ -161,6 +161,18 @@ final class ProcessProfilesTests: XCTestCase {
                            + " Turn on code coverage for the test target, or for the code those processes run.")
     }
 
+    func testAProcessThatWroteNoProfileIsANoteAboutXcodeReplacingTheFile() throws {
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), runID: "run")
+        XCTAssertNil(recorder.emptyProfilesNote)
+        _ = recorder.processEnvironment(name: "Host", binariesIn: [])
+        let note = try XCTUnwrap(recorder.emptyProfilesNote)
+        XCTAssertTrue(note.hasPrefix("No raw profile reached \(folder.appendingPathComponent("run-run/processes").path)."), note)
+        XCTAssertTrue(note.contains("Xcode replaces the LLVM_PROFILE_FILE"), note)
+        XCTAssertEqual(recorder.processProblems, [note])
+        try Data().write(to: folder.appendingPathComponent("run-run/processes/Host-1.profraw"))
+        XCTAssertNil(recorder.emptyProfilesNote)
+    }
+
     // A test process that isn't built with code coverage, such as a UI test runner, scores the code of the process
     // it launches, which it reads at each step.
     func testTheRecorderScoresTheCodeOfAProcessThatAStepLaunched() throws {

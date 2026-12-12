@@ -99,9 +99,9 @@ enum FeatureFlags {
     }
 
     /// Whether CucumberSwift measures each scenario's code coverage. With `auto`, when the test process
-    /// was built with code coverage.
+    /// was built with code coverage, or it is a UI test runner and the app it launches was.
     static var isCoverage: Bool {
-        coverageSetting ?? ProfileCounters.isInstrumented
+        coverageSetting ?? (ProfileCounters.isInstrumented || InstrumentedApp.isLaunchingInstrumentedApp)
     }
 
     /// Where the coverage files are written: the static variable, then `CUCUMBER_COVERAGE_PATH`. Nil when

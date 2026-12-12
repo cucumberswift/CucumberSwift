@@ -331,9 +331,10 @@ enum CucumberSettings {
     }
 
     /// Whether the runner measures each scenario's code coverage. With `auto`, when the test process was
-    /// built with code coverage and parallel testing isn't asked for: then it says once why coverage is off.
+    /// built with code coverage, or it is a UI test runner and the app it launches was, and parallel testing
+    /// isn't asked for: then it says once why coverage is off.
     static func isCoverage(environment: [String: String] = ProcessInfo.processInfo.environment,
-                           isInstrumented: Bool = ProfileCounters.isInstrumented,
+                           isInstrumented: Bool = ProfileCounters.isInstrumented || InstrumentedApp.isLaunchingInstrumentedApp,
                            staticParallelSetting: Bool? = staticParallelTesting,
                            output: (String) -> Void = { print($0) }) -> Bool {
         if let setting = coverageSetting(environment: environment) { return setting }

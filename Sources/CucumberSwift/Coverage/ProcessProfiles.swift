@@ -297,7 +297,8 @@ final class ProcessProfiles {
 
     /// The folders CucumberSwift searches for the processes' binaries by default: those that hold the test bundle
     /// and the binaries loaded in the test process, and those that Xcode names in `__XCODE_BUILT_PRODUCTS_DIR_PATHS`.
-    static func buildFolders(binaries: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> [URL] {
+    static func buildFolders(binaries: [String], environment: [String: String] = ProcessInfo.processInfo.environment,
+                             mainBundlePath: String = Bundle.main.bundlePath) -> [URL] {
         var folders = [URL]()
         func add(_ url: URL) {
             let resolved = url.resolvingSymlinksInPath()
@@ -308,7 +309,7 @@ final class ProcessProfiles {
         }
         // The main bundle, such as a UI test runner, only when it is a bundle: `swift test` runs the tests with the
         // `xctest` tool, which is inside Xcode.
-        let main = Bundle.main.bundlePath
+        let main = mainBundlePath
         // The test bundles that are loaded count too, so that a test bundle built without code coverage still has its
         // folder searched, where a plugin that the tests launch with is built.
         let testBundles = Bundle.allBundles.map(\.bundlePath).filter { $0.hasSuffix(".xctest") }
@@ -320,7 +321,20 @@ final class ProcessProfiles {
             guard let bundle = components.firstIndex(where: { $0.hasSuffix(".xctest") || $0.hasSuffix(".app") }), bundle > 0 else { continue }
             add(URL(fileURLWithPath: "/" + components[1..<bundle].joined(separator: "/"), isDirectory: true))
         }
+        for folder in simulatorAppFolders(runner: main) { add(folder) }
         return folders
+    }
+
+    /// The folders of the other apps installed on the iOS Simulator that runs the UI test runner at `runner`. Xcode
+    /// installs the runner and the app under test in folders next to each other, such as
+    /// `Containers/Bundle/Application/<ID>/Greeter.app`, and builds neither in the products folder that the runner
+    /// is in.
+    static func simulatorAppFolders(runner: String) -> [URL] {
+        let installed = URL(fileURLWithPath: runner).deletingLastPathComponent().deletingLastPathComponent()
+        guard installed.path.hasSuffix("/Containers/Bundle/Application") else { return [] }
+        let own = URL(fileURLWithPath: runner).deletingLastPathComponent().resolvingSymlinksInPath()
+        let folders = (try? FileManager.default.contentsOfDirectory(at: installed, includingPropertiesForKeys: nil)) ?? []
+        return folders.map { $0.resolvingSymlinksInPath() }.filter { $0 != own }
     }
 
     init(folder: URL) {

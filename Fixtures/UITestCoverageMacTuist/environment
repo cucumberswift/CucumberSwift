@@ -1,0 +1,2 @@
+# Values have no spaces. The path is outside the UI test runner's sandbox, which can't create it.
+CUCUMBER_COVERAGE_PATH=/tmp/UITestCoverageMacTuist-coverage
