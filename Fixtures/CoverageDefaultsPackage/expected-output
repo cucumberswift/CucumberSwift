@@ -12,7 +12,8 @@ Test "Coverage" passed
 Test "Redundancy" passed
 Test "Mutation" skipped: "Coverage or mutation testing is off"
 # The Swift DSL feature has its own score tests, one for each feature, in the Swift DSL coverage scores suite (#510).
-CucumberSwift coverage: Grading in Swift: 38% of the code its scenarios ran
+# Its Background's code counts toward the feature's coverage in both runners, as a feature file's does (#647).
+CucumberSwift coverage: Grading in Swift: 50% of the code its scenarios ran (4 of 8 regions in 1 function), 50% of all measured code, redundancy 50%
 Suite "Swift DSL coverage scores" passed
 Test "Coverage" with 1 test case passed
 Test "Redundancy" with 1 test case passed
@@ -22,13 +23,13 @@ GradesXCTests.bundle/Features/Grading.feature:1: warning: Feature coverage 50%
 GradesXCTests.bundle/Features/Grading.feature:1: warning: Feature redundancy: 33% of its scenarios are redundant
 GradesXCTests.bundle/Features/Grading.feature:7: warning: Scenario adds no coverage of its own
 GradesXCTests.bundle/Features/Grading.feature:5: warning: Redundant step. 100% of the code in this step is repeated by the step at line 9
-Tests/GradesXCTests/GradingInSwift.swift:27: warning: Feature coverage 38%
-Tests/GradesXCTests/GradingInSwift.swift:27: warning: Feature redundancy: 50% of its scenarios are redundant
-Tests/GradesXCTests/GradingInSwift.swift:32: warning: Scenario adds no coverage of its own
+Tests/GradesXCTests/GradingInSwift.swift:33: warning: Feature coverage 50%
+Tests/GradesXCTests/GradingInSwift.swift:33: warning: Feature redundancy: 50% of its scenarios are redundant
+Tests/GradesXCTests/GradingInSwift.swift:41: warning: Scenario adds no coverage of its own
 Tests/GradesSwiftTests/Features/Grading.feature:1: warning: Feature coverage 50%
 Tests/GradesSwiftTests/Features/Grading.feature:1: warning: Feature redundancy: 33% of its scenarios are redundant
 Tests/GradesSwiftTests/Features/Grading.feature:7: warning: Scenario adds no coverage of its own
 Tests/GradesSwiftTests/Features/Grading.feature:5: warning: Redundant step. 100% of the code in this step is repeated by the step at line 9
-Tests/GradesSwiftTests/GradingInSwift.swift:26: warning: Feature coverage 38%
-Tests/GradesSwiftTests/GradingInSwift.swift:26: warning: Feature redundancy: 50% of its scenarios are redundant
-Tests/GradesSwiftTests/GradingInSwift.swift:31: warning: Scenario adds no coverage of its own
+Tests/GradesSwiftTests/GradingInSwift.swift:32: warning: Feature coverage 50%
+Tests/GradesSwiftTests/GradingInSwift.swift:32: warning: Feature redundancy: 50% of its scenarios are redundant
+Tests/GradesSwiftTests/GradingInSwift.swift:40: warning: Scenario adds no coverage of its own

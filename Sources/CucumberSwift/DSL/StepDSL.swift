@@ -24,6 +24,16 @@ public class StepDSL: Step {
         MisplacedStepDefinition.created(self)
     }
 
+    /// A copy of `step`, of the same keyword, for one scenario of a Background's feature or Rule.
+    required init(copying step: StepDSL) {
+        super.init(copying: step)
+    }
+
+    /// A copy of the step, for one scenario of its Background's feature or Rule, which then runs it as its own.
+    func copy() -> StepDSL {
+        Self(copying: self)
+    }
+
     public func continueAfterFailure(_ val: Bool) -> StepDSL {
         continueAfterFailure = val
         return self

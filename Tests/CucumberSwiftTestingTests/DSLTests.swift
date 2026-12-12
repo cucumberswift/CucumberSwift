@@ -145,6 +145,30 @@ extension CucumberTests {
         #expect(ran == ["in"])
     }
 
+    /// The coverage scores count a scenario's Background steps as its Background's, as for a feature file.
+    @Test func aScenarioCountsItsFeaturesAndRulesBackgroundStepsInTheTestBundleToo() {
+        resetNames()
+        Feature("F") {
+            Background {
+                Given(_macroStep: self.ran.append("b"), stepText: "I: open()", line: 1, column: 1, file: "/B.swift")
+            }
+            Rule("R") {
+                Background {
+                    Given(_macroStep: self.ran.append("rb"), stepText: "I: clear()", line: 2, column: 1, file: "/B.swift")
+                }
+                Scenario("In the rule") {
+                    When(_macroStep: self.ran.append("in"), stepText: "I: add()", line: 3, column: 1, file: "/B.swift")
+                }
+            }
+            Scenario("Outside") {
+                When(_macroStep: self.ran.append("out"), stepText: "I: add()", line: 4, column: 1, file: "/B.swift")
+            }
+        }
+        #expect(Cucumber.shared.dsl.scenarios.map(\.backgroundStepCount) == [2, 1])
+        let inBundle = Cucumber.shared.dsl.scenarios.map { $0.inTestBundle(URL(fileURLWithPath: "/Tests.xctest")) }
+        #expect(inBundle.map(\.backgroundStepCount) == [2, 1])
+    }
+
     @Test func aStepDefinitionThatMatchesTheTextRunsInsteadAndTwoMakeItAmbiguous() async throws {
         resetNames()
         // Not `I: start()`: in a Cucumber expression, `()` is optional text.
