@@ -10,7 +10,7 @@ let project = Project(
     targets: [
         .target(
             name: "Greeter",
-            destinations: [.macOS],
+            destinations: .macOS,
             product: .app,
             bundleId: "org.cucumberswift.fixtures.Greeter",
             deploymentTargets: .macOS("14.0"),
@@ -28,7 +28,7 @@ let project = Project(
         ),
         .target(
             name: "GreeterUITests",
-            destinations: [.macOS],
+            destinations: .macOS,
             product: .uiTests,
             bundleId: "org.cucumberswift.fixtures.GreeterUITests",
             deploymentTargets: .macOS("14.0"),
