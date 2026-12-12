@@ -499,6 +499,9 @@ extension CoverageRecorder {
         (processes?.problems ?? []) + [processesFolderProblem, emptyProfilesNote].compactMap { $0 }
     }
 
+    /// TEMPORARY (#632): see ProcessProfiles.debugReport().
+    func processDebugReport() -> [String] { processes?.debugReport() ?? ["debug: no process was registered"] }
+
     /// The folder for the raw profiles of the processes the tests launched, nil until one is registered.
     var processProfilesFolder: URL? {
         processes?.folder
