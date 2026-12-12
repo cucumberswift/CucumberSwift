@@ -8,5 +8,8 @@ The step definitions pass `Cucumber.coverageEnvironment(forProcess:)` to the app
 `mise run test-fixtures` checks that CucumberSwift still scored the Greeting feature, with more than 0% of the app's
 code, so the `auto` setting measured because the app next to the runner is built with code coverage (#632).
 
+The `environment` file sets `CUCUMBER_COVERAGE_SOURCES` to the app's folder, because CucumberSwift never measures the
+files in its own checkout, which contains this fixture.
+
 Runs on the iOS Simulator in `xcodebuild-destination`. Needs the Tuist version pinned in `.mise.toml`.
 Run every fixture with `mise run test-fixtures`.

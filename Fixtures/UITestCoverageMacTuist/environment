@@ -1,3 +1,4 @@
-# Values have no spaces. The path is outside the UI test runner's sandbox, which can't create it.
-CUCUMBER_COVERAGE_PATH=/tmp/UITestCoverageMacTuist-coverage
+# The fixture is inside CucumberSwift's checkout, whose files CucumberSwift never measures, so this names the app's folder.
+CUCUMBER_COVERAGE_SOURCES=UITestCoverageMacTuist/App
+# CucumberSwift prints what its coverage found in the raw profiles, until #632 is fixed.
 CUCUMBER_COVERAGE_DEBUG=YES

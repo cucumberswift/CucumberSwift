@@ -5,7 +5,16 @@ import XCTest
 // the test bundle is not. The step definitions don't set `Cucumber.coverage`: CucumberSwift finds the app next to the
 // macOS UI test runner, as the `auto` setting does.
 nonisolated(unsafe) private var app = XCUIApplication()
-nonisolated(unsafe) private var launchEnvironment = [String: String]()
+
+/// What the app shows as its reply, once it shows `expected` or after 5 seconds.
+private func reply(waitingFor expected: String? = nil) -> String {
+    let deadline = Date().addingTimeInterval(5)
+    func current() -> String { (app.staticTexts["reply"].value as? String) ?? "" }
+    while let expected, current() != expected, Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    return current()
+}
 
 extension Cucumber: @retroactive StepImplementation {
     public var bundle: Bundle {
@@ -17,27 +26,19 @@ extension Cucumber: @retroactive StepImplementation {
         Given("the greeter app is running") { _, _ in
             app = XCUIApplication()
             // The app writes its counters where CucumberSwift reads them.
-            launchEnvironment = Cucumber.coverageEnvironment(forProcess: "Greeter")
-            print("Greeter's coverage environment: \(launchEnvironment)")
-            app.launchEnvironment.merge(launchEnvironment) { _, new in new }
+            app.launchEnvironment.merge(Cucumber.coverageEnvironment(forProcess: "Greeter")) { _, new in new }
             app.launch()
-            XCTAssertEqual((app.staticTexts["reply"].value as? String), "Ready")
+            XCTAssertEqual(reply(waitingFor: "Ready"), "Ready")
         }
         When("I tap {string}") { match, _ in
             app.buttons[try match.first(\.string)].click()
         }
         Then("the reply is {string}") { match, _ in
-            XCTAssertEqual((app.staticTexts["reply"].value as? String), try match.first(\.string))
+            let expected = try match.first(\.string)
+            XCTAssertEqual(reply(waitingFor: expected), expected)
         }
         AfterScenario { _ in
             app.terminate()
-            // Shows in the log which raw profiles the app wrote.
-            if let file = launchEnvironment["LLVM_PROFILE_FILE"] {
-                let folder = URL(fileURLWithPath: file).deletingLastPathComponent().path
-                let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
-                let sizes = names.map { "\($0) \((try? FileManager.default.attributesOfItem(atPath: folder + "/" + $0)[.size] as? Int) ?? -1) bytes" }
-                print("Files in \(folder): \(sizes)")
-            }
         }
     }
 }
