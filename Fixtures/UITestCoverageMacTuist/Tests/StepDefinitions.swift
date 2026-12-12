@@ -5,6 +5,7 @@ import XCTest
 // the test bundle is not. The step definitions don't set `Cucumber.coverage`: CucumberSwift finds the app next to the
 // macOS UI test runner, as the `auto` setting does.
 nonisolated(unsafe) private var app = XCUIApplication()
+nonisolated(unsafe) private var launchEnvironment = [String: String]()
 
 extension Cucumber: @retroactive StepImplementation {
     public var bundle: Bundle {
@@ -16,7 +17,9 @@ extension Cucumber: @retroactive StepImplementation {
         Given("the greeter app is running") { _, _ in
             app = XCUIApplication()
             // The app writes its counters where CucumberSwift reads them.
-            app.launchEnvironment.merge(Cucumber.coverageEnvironment(forProcess: "Greeter")) { _, new in new }
+            launchEnvironment = Cucumber.coverageEnvironment(forProcess: "Greeter")
+            print("Greeter's coverage environment: \(launchEnvironment)")
+            app.launchEnvironment.merge(launchEnvironment) { _, new in new }
             app.launch()
             XCTAssertEqual((app.staticTexts["reply"].value as? String), "Ready")
         }
@@ -28,6 +31,11 @@ extension Cucumber: @retroactive StepImplementation {
         }
         AfterScenario { _ in
             app.terminate()
+            // Shows in the log which raw profiles the app wrote.
+            if let file = launchEnvironment["LLVM_PROFILE_FILE"] {
+                let folder = URL(fileURLWithPath: file).deletingLastPathComponent().path
+                print("Files in \(folder): \((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])")
+            }
         }
     }
 }
