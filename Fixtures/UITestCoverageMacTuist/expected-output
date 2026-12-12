@@ -2,3 +2,6 @@
 # whose code is in the app that the UI test launched, with no `Cucumber.coverage` in the step definitions (#632).
 CucumberSwift coverage: Greeting: 
 % of the code its scenarios ran
+# The environment file asks for a coverage folder that the sandboxed UI test runner can't create, so CucumberSwift
+# writes to the runner's temporary folder and says so.
+The coverage files went to
