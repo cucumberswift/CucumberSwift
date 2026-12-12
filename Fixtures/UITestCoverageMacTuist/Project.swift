@@ -23,7 +23,7 @@ let project = Project(
                 // option Xcode sets LLVM_PROFILE_FILE in the app's environment to a file of its own, and the
                 // `launchEnvironment` that the test sets loses.
                 "OTHER_SWIFT_FLAGS": "$(inherited) -profile-generate -profile-coverage-mapping",
-                "OTHER_LDFLAGS": "$(inherited) -fprofile-instr-generate",
+                "OTHER_LDFLAGS": "$(inherited) -fprofile-instr-generate"
             ])
         ),
         .target(
@@ -38,14 +38,14 @@ let project = Project(
             resources: [.folderReference(path: "Tests/Features")],
             dependencies: [
                 .target(name: "Greeter"),
-                .package(product: "CucumberSwift"),
+                .package(product: "CucumberSwift")
             ],
             settings: .settings(base: [
                 // XCUIApplication is main-actor isolated, and CucumberSwift runs the steps on the main thread.
                 "SWIFT_VERSION": "5.0",
-                "CODE_SIGN_IDENTITY": "-",
+                "CODE_SIGN_IDENTITY": "-"
             ])
-        ),
+        )
     ],
     schemes: [
         .scheme(
@@ -53,6 +53,6 @@ let project = Project(
             buildAction: .buildAction(targets: ["Greeter", "GreeterUITests"]),
             // No code coverage option: see the app's OTHER_SWIFT_FLAGS above.
             testAction: .targets(["GreeterUITests"])
-        ),
+        )
     ]
 )

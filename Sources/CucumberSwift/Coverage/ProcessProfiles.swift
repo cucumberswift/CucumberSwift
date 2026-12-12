@@ -297,7 +297,8 @@ final class ProcessProfiles {
 
     /// The folders CucumberSwift searches for the processes' binaries by default: those that hold the test bundle
     /// and the binaries loaded in the test process, and those that Xcode names in `__XCODE_BUILT_PRODUCTS_DIR_PATHS`.
-    static func buildFolders(binaries: [String], environment: [String: String] = ProcessInfo.processInfo.environment,
+    static func buildFolders(binaries: [String],
+                             environment: [String: String] = ProcessInfo.processInfo.environment,
                              mainBundlePath: String = Bundle.main.bundlePath) -> [URL] {
         var folders = [URL]()
         func add(_ url: URL) {

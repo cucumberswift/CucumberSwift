@@ -1,14 +1,5 @@
 import SwiftUI
 
-@main
-struct GreeterApp: App {
-    var body: some Scene {
-        WindowGroup {
-            ContentView()
-        }
-    }
-}
-
 struct ContentView: View {
     @State private var reply = Greeting.ready()
 
@@ -24,5 +15,14 @@ struct ContentView: View {
                 .accessibilityIdentifier("reply")
         }
         .padding()
+    }
+}
+
+@main
+struct GreeterApp: App {
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+        }
     }
 }

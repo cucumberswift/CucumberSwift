@@ -15,6 +15,10 @@ import Foundation
 /// The runner always installs it, because it builds its observers before `setupSteps()` can turn coverage
 /// on. It reads whether coverage is on, and the settings, when the first scenario starts.
 final class CoverageReporter: CucumberTestObserver {
+    static let processWithCoverageOffMessage = "CucumberSwift coverage: the test launched a process with Cucumber.coverageEnvironment(forProcess:), but"
+        + " coverage is off, so the process isn't measured. In auto mode, coverage is on only when the test bundle is built"
+        + " with code coverage. Set Cucumber.coverage = true in setupSteps(), or set CUCUMBER_COVERAGE to YES."
+
     private let isEnabled: () -> Bool
     private let coveragePath: () -> String?
     private let settings: () -> CoverageSettings
@@ -30,9 +34,6 @@ final class CoverageReporter: CucumberTestObserver {
     private var hasAsked = false
     /// Whether a test asked for a process's environment while coverage was off, which measures nothing.
     private var askedForProcessWithCoverageOff = false
-    static let processWithCoverageOffMessage = "CucumberSwift coverage: the test launched a process with Cucumber.coverageEnvironment(forProcess:), but"
-        + " coverage is off, so the process isn't measured. In auto mode, coverage is on only when the test bundle is built"
-        + " with code coverage. Set Cucumber.coverage = true in setupSteps(), or set CUCUMBER_COVERAGE to YES."
     /// The running scenario's steps that finished, and how many of its steps are its Background's.
     private var finishedSteps = 0
     private var backgroundStepCount = 0
