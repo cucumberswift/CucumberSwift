@@ -18,6 +18,7 @@ extension Cucumber: @retroactive StepImplementation {
     public var bundle: Bundle { Bundle.module }
 
     public func setupSteps() {
+        dividingFeature()
         Given("a calculator") { _, _ in
             World.calculator = Calculator()
         }

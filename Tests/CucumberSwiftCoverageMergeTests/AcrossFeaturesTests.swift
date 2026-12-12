@@ -20,6 +20,9 @@ final class AcrossFeaturesTests: XCTestCase {
         var duration = 1.0
         var group: String?
         var rule: String?
+        /// The feature's line, and the file it shares with other features written in the Swift DSL.
+        var featureLine = 1
+        var file: String?
     }
 
     private var folder = FileManager.default.temporaryDirectory
@@ -34,14 +37,14 @@ final class AcrossFeaturesTests: XCTestCase {
     /// Writes one run with `specs`, which measure one function of 8 regions.
     private func writeRun(_ specs: Spec...) throws {
         let records = specs.map { spec in
-            CoverageManifest.ScenarioRecord(feature: "file:///b.xctest/Features/\(spec.feature).feature",
+            CoverageManifest.ScenarioRecord(feature: spec.file ?? "file:///b.xctest/Features/\(spec.feature).feature",
                                             featureName: spec.feature,
                                             line: spec.line,
                                             name: spec.name,
                                             tags: spec.tags,
                                             profiles: [],
                                             duration: spec.duration,
-                                            featureLine: 1,
+                                            featureLine: spec.featureLine,
                                             issueFile: URL(fileURLWithPath: "/src/\(spec.feature).feature").absoluteString,
                                             coverage: .init(regions: spec.regions,
                                                             backgroundRegions: spec.background,
@@ -176,6 +179,19 @@ final class AcrossFeaturesTests: XCTestCase {
         )
         let lines = try output(acrossFeatures: true)
         XCTAssertEqual(lines.last, "Across features: 0 redundant scenarios, about 0.00 s of 2.0 s")
+    }
+
+    // #599: features written in the Swift DSL share a file, so only the feature's line tells them apart.
+    func testAScenarioThatAScenarioInAnotherFeatureOfTheSameFileCoversGetsTheWarning() throws {
+        let file = folder.appendingPathComponent("Shop.swift").absoluteString
+        try writeRun(
+            Spec(feature: "Shop", line: 3, name: "add", regions: [0, 1], featureLine: 1, file: file),
+            Spec(feature: "Shop", line: 3, name: "add again", regions: [0, 1], featureLine: 20, file: file)
+        )
+        let warnings = try output(acrossFeatures: true).filter { $0.contains("other features") && $0.contains(": warning:") }
+        XCTAssertEqual(warnings.count, 1)
+        let warning = try XCTUnwrap(warnings.first)
+        XCTAssertTrue(warning.contains("Scenario \"add again\""), warning)
     }
 
     func testAScenarioThatIsRedundantWithinItsOwnFeatureIsLeftToThatFeature() throws {

@@ -36,6 +36,9 @@ struct CoverageManifest: Codable, Equatable {
         var issueFile: String?
         /// The code the scenario ran, which the scores need. Nil when the run measures no code.
         var coverage: ScenarioCoverage?
+        /// What names the feature in every run, whatever folder it ran from: ``CoverageMerge/recordedFeatureKey(_:)``.
+        /// Nil in a manifest from before it was recorded.
+        var featureKey: String?
     }
 
     /// The code a scenario ran, as numbers of the regions of ``CoverageManifest/measured``.

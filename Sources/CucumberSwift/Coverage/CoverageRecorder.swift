@@ -9,6 +9,23 @@
 // swiftlint:disable file_length
 import Foundation
 
+/// Each feature's ``CoverageMerge/recordedFeatureKey(_:)``, by its URI, so that a run looks for the project's folder of a
+/// feature file once.
+private final class FeatureKeys {
+    static let shared = FeatureKeys()
+    private let lock = NSLock()
+    private var keys = [String: String]()
+
+    func key(of feature: String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let key = keys[feature] { return key }
+        let key = CoverageMerge.recordedFeatureKey(feature)
+        keys[feature] = key
+        return key
+    }
+}
+
 /// Writes each scenario's code coverage to a file, and a manifest of the scenarios that ran, for
 /// ``Cucumber/coverage``.
 ///
@@ -100,41 +117,6 @@ final class CoverageRecorder {
     private(set) var scoresProblem: String?
     /// The scenarios of each feature that hasn't finished, by its URI, for its scores.
     private var featureScenarios = [String: [(rule: ScenarioRule?, scenario: CoverageScores.Scenario)]]()
-
-    var manifest: Manifest {
-        flushPending(settles: true)
-        let problem = self.problem ?? noBinaryProblem
-        return Manifest(
-            run: runID,
-            startDate: startDate,
-            binaries: counters.binaries.map { Binary(path: $0.path, uuid: $0.uuid) },
-            scenarios: problem == nil ? scenarios : [],
-            features: features,
-            problem: problem,
-            scoresProblem: problem == nil ? scoresProblem : nil,
-            measured: problem == nil ? measured : nil,
-            settings: CoverageManifest.Settings(settings)
-        )
-    }
-
-    /// Why no profile was written when no binary was built with code coverage: none in the test process, and none in
-    /// the processes the tests launched.
-    private var noBinaryProblem: String? {
-        guard counters.binaries.isEmpty else { return nil }
-        if let version = counters.unsupportedVersions.first {
-            return "The profile format of this test process is version \(version), and CucumberSwift writes version \(ProfileCounters.supportedVersion), the one of Xcode 26."
-        }
-        if processes != nil {
-            return "No binary in the test process, or in the processes it launched, was built with code coverage."
-                + " Turn on code coverage for the test target, or for the code those processes run."
-        }
-        return "No binary in the test process was built with code coverage. Turn on code coverage for the test target."
-    }
-
-    /// Why some code that the processes the tests launched ran isn't measured.
-    var processProblems: [String] {
-        (processes?.problems ?? []) + [processesFolderProblem].compactMap { $0 }
-    }
 
     /// The coverage folder: `path` when given, else `_cucumberCoverage` in the folder that Bazel keeps a
     /// test's outputs in (`TEST_UNDECLARED_OUTPUTS_DIR`) when the test runs under Bazel, else in the documents
@@ -432,7 +414,8 @@ final class CoverageRecorder {
                 duration: finished.duration,
                 featureLine: finished.featureLine,
                 issueFile: finished.issueFile?.absoluteString,
-                coverage: scored.map { Self.coverage(of: $0, rule: finished.rule) } ?? noCodeYet(finished)
+                coverage: scored.map { Self.coverage(of: $0, rule: finished.rule) } ?? noCodeYet(finished),
+                featureKey: FeatureKeys.shared.key(of: finished.feature)
             ))
             if scored == nil, processes == nil { withoutCoverage.append((scenarios.count - 1, finished)) }
         } catch {
@@ -475,6 +458,44 @@ final class CoverageRecorder {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(manifest), (try? data.write(to: url)) != nil else { return nil }
         return url
+    }
+}
+
+// What the run writes to its manifest, and what it reports as wrong with it.
+extension CoverageRecorder {
+    var manifest: Manifest {
+        flushPending(settles: true)
+        let problem = self.problem ?? noBinaryProblem
+        return Manifest(
+            run: runID,
+            startDate: startDate,
+            binaries: counters.binaries.map { Binary(path: $0.path, uuid: $0.uuid) },
+            scenarios: problem == nil ? scenarios : [],
+            features: features,
+            problem: problem,
+            scoresProblem: problem == nil ? scoresProblem : nil,
+            measured: problem == nil ? measured : nil,
+            settings: CoverageManifest.Settings(settings)
+        )
+    }
+
+    /// Why no profile was written when no binary was built with code coverage: none in the test process, and none in
+    /// the processes the tests launched.
+    private var noBinaryProblem: String? {
+        guard counters.binaries.isEmpty else { return nil }
+        if let version = counters.unsupportedVersions.first {
+            return "The profile format of this test process is version \(version), and CucumberSwift writes version \(ProfileCounters.supportedVersion), the one of Xcode 26."
+        }
+        if processes != nil {
+            return "No binary in the test process, or in the processes it launched, was built with code coverage."
+                + " Turn on code coverage for the test target, or for the code those processes run."
+        }
+        return "No binary in the test process was built with code coverage. Turn on code coverage for the test target."
+    }
+
+    /// Why some code that the processes the tests launched ran isn't measured.
+    var processProblems: [String] {
+        (processes?.problems ?? []) + [processesFolderProblem].compactMap { $0 }
     }
 }
 
