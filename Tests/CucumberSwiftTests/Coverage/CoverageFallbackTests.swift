@@ -33,8 +33,11 @@ final class CoverageFallbackTests: XCTestCase {
         for url in [old, recent] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
         try FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-2 * CoverageRecorder.earlierRunAge)],
                                               ofItemAtPath: old.path)
-        _ = CoverageRecorder(coverageFolder: try makeBlockedFolder(), counters: ProfileCounters(binaries: []), runID: "new",
-                             removesEarlierRuns: true, fallbackFolder: fallback)
+        _ = CoverageRecorder(coverageFolder: try makeBlockedFolder(),
+                             counters: ProfileCounters(binaries: []),
+                             runID: "new",
+                             removesEarlierRuns: true,
+                             fallbackFolder: fallback)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fallback.path).sorted(), ["run-new", "run-recent"])
     }
 
@@ -44,8 +47,11 @@ final class CoverageFallbackTests: XCTestCase {
         try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
         try FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-2 * CoverageRecorder.earlierRunAge)],
                                               ofItemAtPath: old.path)
-        _ = CoverageRecorder(coverageFolder: try makeBlockedFolder(), counters: ProfileCounters(binaries: []), runID: "new",
-                             removesEarlierRuns: false, fallbackFolder: fallback)
+        _ = CoverageRecorder(coverageFolder: try makeBlockedFolder(),
+                             counters: ProfileCounters(binaries: []),
+                             runID: "new",
+                             removesEarlierRuns: false,
+                             fallbackFolder: fallback)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fallback.path).sorted(), ["run-new"])
     }
 
