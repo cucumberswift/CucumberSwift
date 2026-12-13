@@ -124,6 +124,11 @@ private final class ProfileFile {
             return []
         }
         let size = Int(info.st_size)
+        // A file that the runtime created and hasn't written to yet.
+        if size == 0, next == 0 {
+            incompleteAt = 0
+            return []
+        }
         // A raw profile that was incomplete at this size is not read again until the file grows.
         guard size > next, size != incompleteAt, let bytes = read(at: next, count: size - next) else { return [] }
         let base = next

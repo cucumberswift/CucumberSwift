@@ -1029,6 +1029,9 @@ final class ProcessProfilesTests: XCTestCase {
         let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
         try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
         let file = processes.folder.appendingPathComponent("App-1.profraw")
+        try Data().write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertTrue(processes.problems.first?.contains("incomplete at 0 bytes") == true, "\(processes.problems)")
         try Data([1, 2, 3]).write(to: file)
         XCTAssertEqual(processes.readNewBinaries().count, 0)
         XCTAssertEqual(processes.problems.count, 1)
@@ -1036,6 +1039,18 @@ final class ProcessProfilesTests: XCTestCase {
         try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
         XCTAssertEqual(processes.readNewBinaries().count, 0)
         XCTAssertFalse(processes.problems.contains { $0.contains("incomplete") }, "\(processes.problems)")
+    }
+
+    func testTheRecorderReportsAnEmptyProfileFileAtTheEndOfTheSuite() throws {
+        let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), runID: "run")
+        recorder.searchesBuildFolders = false
+        let environment = recorder.processEnvironment(name: "App", binariesIn: [])
+        recorder.scenarioStarted()
+        recorder.stepStarted()
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LLVM_PROFILE_FILE"]).replacingOccurrences(of: "%p%c", with: "42"))
+        try Data().write(to: file)
+        recorder.stepFinished(line: 9, isBackground: false)
+        XCTAssertTrue(recorder.processProblems.contains { $0.contains("App-42.profraw") && $0.contains("incomplete at 0 bytes") }, "\(recorder.processProblems)")
     }
 
     func testAnIncompleteProfileNoteDoesNotRemoveAMissingBinaryNoteWhoseFolderNamesTheSameWords() throws {
