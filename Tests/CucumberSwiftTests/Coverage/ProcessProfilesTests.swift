@@ -1025,6 +1025,28 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertFalse(processes.problems.contains { $0.contains("incomplete") }, "\(processes.problems)")
     }
 
+    func testAFileShorterThanTheMagicNumberIsReportedUntilItGrows() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let file = processes.folder.appendingPathComponent("App-1.profraw")
+        try Data([1, 2, 3]).write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertEqual(processes.problems.count, 1)
+        XCTAssertTrue(processes.problems[0].contains("incomplete at 3 bytes"), "\(processes.problems)")
+        try fakeProfile(names: [1, 2, 3, 4]).write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertFalse(processes.problems.contains { $0.contains("incomplete") }, "\(processes.problems)")
+    }
+
+    func testAnIncompleteProfileNoteDoesNotRemoveAMissingBinaryNoteWhoseFolderNamesTheSameWords() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        processes.search([folder.appendingPathComponent("a folder is incomplete at", isDirectory: true)])
+        try fakeProfile(names: [1, 2, 3, 4]).write(to: processes.folder.appendingPathComponent("App-1.profraw"))
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertTrue(processes.problems.contains { $0.contains("isn't in") && $0.contains("is incomplete at") }, "\(processes.problems)")
+    }
+
     func testAProfileAfterAnEmptyPageIsStillFound() throws {
         let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
         try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)

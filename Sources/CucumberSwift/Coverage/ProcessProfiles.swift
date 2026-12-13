@@ -154,6 +154,8 @@ private final class ProfileFile {
                bytes.loadUnaligned(fromByteOffset: offset, as: UInt64.self) == RawProfile.magic {
                 incompleteAt = size
             }
+            // A file that is shorter than the magic number, as the runtime creates it before it writes the header.
+            if base == 0, bytes.count < 8 { incompleteAt = size }
         }
         return profiles
     }
@@ -278,6 +280,8 @@ final class ProcessProfiles {
     let folder: URL
     /// Why some code in the processes isn't measured, each said once.
     private(set) var problems = [String]()
+    /// The problems about incomplete raw profiles, which the next reading replaces.
+    private var incompleteNotes = Set<String>()
     private let lock = NSLock()
     private var searchFolders = [URL]()
     private var files = [String: ProfileFile]()
@@ -422,11 +426,15 @@ final class ProcessProfiles {
         for file in files.values where file.unreadable {
             note("the file \(file.url.lastPathComponent) of a process that the tests launched can't be read, so its code isn't measured")
         }
-        problems.removeAll { $0.contains(Self.incompleteProfile) }
+        // Only the notes that this function made are removed, so that a path with the same words in another note stays.
+        problems.removeAll { incompleteNotes.contains($0) }
+        incompleteNotes = []
         for file in files.values {
             guard let size = file.incompleteSize else { continue }
-            note("the file \(file.url.lastPathComponent) of a process that the tests launched ends with a raw profile that\(Self.incompleteProfile) \(size) bytes,"
-                + " so its code isn't measured")
+            let incomplete = "the file \(file.url.lastPathComponent) of a process that the tests launched ends with a raw profile that\(Self.incompleteProfile) \(size) bytes,"
+                + " so its code isn't measured"
+            incompleteNotes.insert(incomplete)
+            note(incomplete)
         }
     }
 
