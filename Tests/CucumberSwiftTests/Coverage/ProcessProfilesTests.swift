@@ -1010,6 +1010,21 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertFalse(processes.problems[0].contains("incomplete"))
     }
 
+    func testAFileThatEndsInPartOfAHeaderIsReportedUntilItIsComplete() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let profile = fakeProfile(names: [1, 2, 3, 4])
+        let file = processes.folder.appendingPathComponent("App-1.profraw")
+        try profile.prefix(64).write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertEqual(processes.problems.count, 1)
+        XCTAssertTrue(processes.problems[0].contains("App-1.profraw"), processes.problems[0])
+        XCTAssertTrue(processes.problems[0].contains("incomplete at 64 bytes"), processes.problems[0])
+        try profile.write(to: file)
+        XCTAssertEqual(processes.readNewBinaries().count, 0)
+        XCTAssertFalse(processes.problems.contains { $0.contains("incomplete") }, "\(processes.problems)")
+    }
+
     func testAProfileAfterAnEmptyPageIsStillFound() throws {
         let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
         try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)

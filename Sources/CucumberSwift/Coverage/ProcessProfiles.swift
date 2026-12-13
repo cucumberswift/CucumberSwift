@@ -149,6 +149,11 @@ private final class ProfileFile {
                     next = base + offset
                 }
             }
+            // The runtime may have written only part of a header, which the loop above doesn't enter.
+            if incompleteAt < 0, offset + 8 <= bytes.count, offset + RawProfile.headerSize > bytes.count,
+               bytes.loadUnaligned(fromByteOffset: offset, as: UInt64.self) == RawProfile.magic {
+                incompleteAt = size
+            }
         }
         return profiles
     }

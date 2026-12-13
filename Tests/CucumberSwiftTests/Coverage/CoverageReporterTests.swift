@@ -36,6 +36,7 @@ final class CoverageReporterTests: XCTestCase {
         try run(reporter)
         XCTAssertEqual(lines, [CoverageReporter.processWithCoverageOffMessage])
         XCTAssertTrue(lines[0].contains("Cucumber.coverage = true"), lines[0])
+        XCTAssertTrue(lines[0].contains("UI test runner"), lines[0])
     }
 
     func testARunWithCoverageOffAndNoProcessPrintsNothing() throws {

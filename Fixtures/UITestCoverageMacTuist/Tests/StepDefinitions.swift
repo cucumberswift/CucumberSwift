@@ -30,6 +30,7 @@ extension Cucumber: @retroactive StepImplementation {
             app.launch()
             XCTAssertEqual(reply(waitingFor: "Ready"), "Ready")
         }
+        Given("the lint check runs") { _, _ in }
         When("I tap {string}") { match, _ in
             app.buttons[try match.first(\.string)].click()
         }

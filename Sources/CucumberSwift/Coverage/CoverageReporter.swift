@@ -16,8 +16,9 @@ import Foundation
 /// on. It reads whether coverage is on, and the settings, when the first scenario starts.
 final class CoverageReporter: CucumberTestObserver {
     static let processWithCoverageOffMessage = "CucumberSwift coverage: the test launched a process with Cucumber.coverageEnvironment(forProcess:), but"
-        + " coverage is off, so the process isn't measured. In auto mode, coverage is on only when the test bundle is built"
-        + " with code coverage. Set Cucumber.coverage = true in setupSteps(), or set CUCUMBER_COVERAGE to YES."
+        + " coverage is off, so the process isn't measured. In auto mode, coverage is on when the test bundle is built with"
+        + " code coverage, or when the test is a UI test runner and an app built with code coverage is next to it. Set"
+        + " Cucumber.coverage = true in setupSteps(), or set CUCUMBER_COVERAGE to YES."
 
     private let isEnabled: () -> Bool
     private let coveragePath: () -> String?

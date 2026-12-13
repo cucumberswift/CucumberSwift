@@ -162,7 +162,8 @@ final class CoverageRecorder {
 
     /// The run's folder, `run-<id>` inside `coverageFolder`, which this creates. With `removesEarlierRuns`,
     /// it first deletes the folders that earlier runs left there, as in the default coverage folder, which
-    /// nothing else empties. A folder that you set may collect several runs to merge, and is left as it is.
+    /// nothing else empties, and in the fallback folder when the run uses it. A folder that you set may collect several
+    /// runs to merge, and is left as it is.
     init(coverageFolder: URL,
          counters: ProfileCounters = .loaded(),
          settings: CoverageSettings = CoverageSettings(),
@@ -174,6 +175,10 @@ final class CoverageRecorder {
             Self.removeRuns(in: coverageFolder, before: startDate)
         }
         let made = Self.makeRunFolder(in: coverageFolder, runID: runID, fallback: fallbackFolder)
+        // The runs in the fallback folder are deleted too, because nothing else empties it either.
+        if removesEarlierRuns, made.notice != nil, let fallbackFolder {
+            Self.removeRuns(in: fallbackFolder, before: startDate)
+        }
         self.folder = made.folder
         self.problem = made.problem
         self.folderNotice = made.notice
