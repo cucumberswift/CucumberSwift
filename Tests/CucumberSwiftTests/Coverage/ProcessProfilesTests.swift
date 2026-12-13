@@ -1041,6 +1041,21 @@ final class ProcessProfilesTests: XCTestCase {
         XCTAssertFalse(processes.problems.contains { $0.contains("incomplete") }, "\(processes.problems)")
     }
 
+    func testThreeBytesOfTheNextProfileAfterACompleteOneAreReportedUntilItIsComplete() throws {
+        let processes = ProcessProfiles(folder: folder.appendingPathComponent("p", isDirectory: true))
+        try FileManager.default.createDirectory(at: processes.folder, withIntermediateDirectories: true)
+        let profile = fakeProfile(names: [1, 2, 3, 4])
+        var data = profile + Data(repeating: 0, count: 4_096 - profile.count)
+        let file = processes.folder.appendingPathComponent("App-1.profraw")
+        try (data + Data([0x81, 0x72, 0x66])).write(to: file)
+        _ = processes.readNewBinaries()
+        XCTAssertTrue(processes.problems.contains { $0.contains("incomplete at 4099 bytes") }, "\(processes.problems)")
+        data += profile
+        try data.write(to: file)
+        _ = processes.readNewBinaries()
+        XCTAssertFalse(processes.problems.contains { $0.contains("incomplete") }, "\(processes.problems)")
+    }
+
     func testTheRecorderReportsAnEmptyProfileFileAtTheEndOfTheSuite() throws {
         let recorder = CoverageRecorder(coverageFolder: folder, counters: ProfileCounters(binaries: []), runID: "run")
         recorder.searchesBuildFolders = false

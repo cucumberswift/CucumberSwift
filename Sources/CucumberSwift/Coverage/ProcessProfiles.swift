@@ -161,6 +161,12 @@ private final class ProfileFile {
             }
             // A file that is shorter than the magic number, as the runtime creates it before it writes the header.
             if base == 0, bytes.count < 8 { incompleteAt = size }
+            // Part of the magic number at the next page boundary, after a raw profile that is complete.
+            let tail = bytes.count - offset
+            if incompleteAt < 0, base > 0 || offset > 0, tail > 0, tail < 8,
+               (0..<tail).allSatisfy({ bytes[offset + $0] == UInt8(truncatingIfNeeded: RawProfile.magic >> (8 * UInt64($0))) }) {
+                incompleteAt = size
+            }
         }
         return profiles
     }
