@@ -15,6 +15,11 @@ import Foundation
 /// The runner always installs it, because it builds its observers before `setupSteps()` can turn coverage
 /// on. It reads whether coverage is on, and the settings, when the first scenario starts.
 final class CoverageReporter: CucumberTestObserver {
+    static let processWithCoverageOffMessage = "CucumberSwift coverage: the test launched a process with Cucumber.coverageEnvironment(forProcess:), but"
+        + " coverage is off, so the process isn't measured. In auto mode, coverage is on when the test bundle is built with"
+        + " code coverage, or when the test is a UI test runner and an app built with code coverage is next to it. Set"
+        + " Cucumber.coverage = true in setupSteps(), or set CUCUMBER_COVERAGE to YES."
+
     private let isEnabled: () -> Bool
     private let coveragePath: () -> String?
     private let settings: () -> CoverageSettings
@@ -28,6 +33,8 @@ final class CoverageReporter: CucumberTestObserver {
     /// The mutation report, read once, when the first feature with a Mutation score finishes.
     private var mutationReport: Result<MutationReport, MutationReport.ReadError>?
     private var hasAsked = false
+    /// Whether a test asked for a process's environment while coverage was off, which measures nothing.
+    private var askedForProcessWithCoverageOff = false
     /// The running scenario's steps that finished, and how many of its steps are its Background's.
     private var finishedSteps = 0
     private var backgroundStepCount = 0
@@ -61,10 +68,13 @@ final class CoverageReporter: CucumberTestObserver {
     }
 
     func testSuiteFinished(at _: Date) {
+        if askedForProcessWithCoverageOff, recorder == nil {
+            output(Self.processWithCoverageOffMessage)
+        }
         guard let recorder else { return }
         let manifest = recorder.writeManifest()
-        for problem in recorder.processProblems {
-            output("CucumberSwift coverage: \(problem)")
+        for notice in recorder.notices + recorder.processProblems {
+            output("CucumberSwift coverage: \(notice)")
         }
         if let problem = recorder.manifest.problem ?? recorder.manifest.scoresProblem.map({ "No scores: \($0)." }) {
             output("CucumberSwift coverage: \(problem)")
@@ -95,7 +105,10 @@ final class CoverageReporter: CucumberTestObserver {
     /// The environment to launch a process with, so that CucumberSwift measures the code it runs, as
     /// `Cucumber.coverageEnvironment(forProcess:binariesIn:)` documents. Empty with coverage off.
     func processEnvironment(name: String, binariesIn folders: [URL]) -> [String: String] {
-        guard isEnabled() else { return [:] }
+        guard isEnabled() else {
+            askedForProcessWithCoverageOff = true
+            return [:]
+        }
         startIfNeeded()
         return recorder?.processEnvironment(name: name, binariesIn: folders) ?? [:]
     }

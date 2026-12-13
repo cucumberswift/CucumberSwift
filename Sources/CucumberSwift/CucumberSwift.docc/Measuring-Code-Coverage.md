@@ -14,7 +14,7 @@ In Xcode, turn on the **Code Coverage** option of the scheme or test plan.
 
 With Bazel, run `bazel coverage`, as <doc:Running-Tests-With-Bazel#Measure-code-coverage> shows.
 
-The `CUCUMBER_COVERAGE` environment variable and `Cucumber.coverage` default to `auto`, which is `nil` for `Cucumber.coverage`. With `auto`, CucumberSwift measures coverage when the test binary is built with code coverage, and does nothing, with no message, when it isn't. Set the variable to `YES` or `true` to always measure, and print the cause at the end of the run if the target has no code coverage. Set it to `NO` or `false` to never measure.
+The `CUCUMBER_COVERAGE` environment variable and `Cucumber.coverage` default to `auto`, which is `nil` for `Cucumber.coverage`. With `auto`, CucumberSwift measures coverage when the test binary is built with code coverage, and does nothing, with no message, when it isn't. In an Xcode UI test runner, whose app is named after its test target, such as `GreeterUITests-Runner.app`, `auto` also measures when an app built with code coverage is next to the runner: in the folder that contains the runner, or installed beside it on the iOS Simulator that runs it. CucumberSwift reads each app's executable and the dylibs and frameworks inside it. Set the variable to `YES` or `true` to always measure, and print the cause at the end of the run if the target has no code coverage. Set it to `NO` or `false` to never measure.
 
 CucumberSwift prints each feature's scores when the feature finishes:
 
@@ -178,6 +178,8 @@ Given("the app is running") { _, _ in
 
 For a process that you start with `Process`, merge the environment into the process's `environment` in the same way.
 
+An app that an Xcode UI test launches needs build settings that turn on code coverage, `OTHER_SWIFT_FLAGS = -profile-generate -profile-coverage-mapping` and `OTHER_LDFLAGS = -fprofile-instr-generate`, with the scheme's code coverage option off. With that option on, Xcode sets `LLVM_PROFILE_FILE` in the app's environment to a file of its own, and replaces the one in `launchEnvironment`. Build the app into the folder that contains the UI test runner, as Xcode does, or install it on the iOS Simulator that runs the runner. Then the `auto` setting measures it, and the step definitions need no other setting. For an app that is in neither place, set `Cucumber.coverage = true` in `setupSteps()`. The run prints one line at its end when no raw profile reached the `processes` folder.
+
 Build the code that the process runs with code coverage. The process itself doesn't need code coverage. A host app built without it can load a plugin built with it, and CucumberSwift measures the plugin. Call `coverageEnvironment(forProcess:)` in a step or a hook. It returns an empty environment when coverage is off, and the process then runs with its usual environment.
 
 The environment sets `LLVM_PROFILE_FILE` to a file in the run's `processes` folder, named after the process and its process ID. The binaries in the process that were built with code coverage write their counters to that file while the process runs. CucumberSwift reads the file when each step starts and when it finishes. A process can run for several scenarios. CucumberSwift scores each scenario by the code that the process ran during it, so you don't need to relaunch the process for each scenario.
@@ -195,6 +197,8 @@ CUCUMBER_COVERAGE=YES CUCUMBER_COVERAGE_PATH="$HOME/coverage" swift test --enabl
 ```
 
 Each run writes a folder of its own, `run-<id>`, in that folder. The runs of a suite split across several machines can then be collected in one folder without overwriting each other. A folder that you set is never cleared.
+
+A macOS UI test runner is sandboxed, and writes only inside its own container. A folder outside the container, such as one under your home folder, fails there. CucumberSwift then writes the files to `_cucumberCoverage` in the temporary folder, which is inside the container, and prints the folder that failed, the reason and the folder it used. Leave `CUCUMBER_COVERAGE_PATH` unset for a UI test, or set it to a folder inside the container.
 
 ## What a run writes
 

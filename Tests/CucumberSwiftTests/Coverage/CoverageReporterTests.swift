@@ -29,6 +29,23 @@ final class CoverageReporterTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
     }
 
+    func testAProcessLaunchedWithCoverageOffGivesTheRunAOneLineNote() throws {
+        var lines = [String]()
+        let reporter = CoverageReporter(isEnabled: { false }, coveragePath: { nil }, output: { lines.append($0) })
+        XCTAssertEqual(reporter.processEnvironment(name: "App", binariesIn: []), [:])
+        try run(reporter)
+        XCTAssertEqual(lines, [CoverageReporter.processWithCoverageOffMessage])
+        XCTAssertTrue(lines[0].contains("Cucumber.coverage = true"), lines[0])
+        XCTAssertTrue(lines[0].contains("UI test runner"), lines[0])
+    }
+
+    func testARunWithCoverageOffAndNoProcessPrintsNothing() throws {
+        var lines = [String]()
+        let reporter = CoverageReporter(isEnabled: { false }, coveragePath: { nil }, output: { lines.append($0) })
+        try run(reporter)
+        XCTAssertTrue(lines.isEmpty, "\(lines)")
+    }
+
     /// Runs one scenario through the reporter, and returns the line CucumberSwift gives the scenario.
     @discardableResult
     private func run(_ reporter: CoverageReporter) throws -> Int {

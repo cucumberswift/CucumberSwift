@@ -1,0 +1,3 @@
+# Text that must not be in this fixture's test output: a score of 0%, which is what the feature gets when none of the
+# app's code is measured.
+CucumberSwift coverage: Greeting: 0%

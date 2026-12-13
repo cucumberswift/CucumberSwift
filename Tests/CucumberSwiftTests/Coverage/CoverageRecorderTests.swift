@@ -153,8 +153,33 @@ final class CoverageRecorderTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent("file")
         try Data().write(to: file)
-        let recorder = CoverageRecorder(coverageFolder: file, counters: ProfileCounters(binaries: []), runID: "run")
+        let recorder = CoverageRecorder(coverageFolder: file, counters: ProfileCounters(binaries: []), runID: "run", fallbackFolder: nil)
         XCTAssertEqual(recorder.manifest.problem?.hasPrefix("Couldn't create"), true)
+    }
+
+    func testAFolderThatCantBeMadeGivesItsFilesToTheFallbackFolder() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("file")
+        try Data().write(to: file)
+        let fallback = folder.appendingPathComponent("fallback", isDirectory: true)
+        let recorder = CoverageRecorder(coverageFolder: file, counters: ProfileCounters(binaries: []), runID: "run", fallbackFolder: fallback)
+        XCTAssertEqual(recorder.manifest.problem?.hasPrefix("Couldn't create"), false)
+        XCTAssertEqual(recorder.folder.path, fallback.appendingPathComponent("run-run").path)
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recorder.folder.path, isDirectory: &isDirectory) && isDirectory.boolValue)
+        let notice = try XCTUnwrap(recorder.notices.first)
+        XCTAssertTrue(notice.hasPrefix("Couldn't create \(file.appendingPathComponent("run-run").path)"), notice)
+        XCTAssertTrue(notice.contains("sandboxed"), notice)
+        XCTAssertTrue(notice.hasSuffix("The coverage files went to \(recorder.folder.path) instead."), notice)
+    }
+
+    func testAFolderThatCantBeMadeAndAFallbackThatCantEitherIsTheManifestsProblem() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("file")
+        try Data().write(to: file)
+        let recorder = CoverageRecorder(coverageFolder: file, counters: ProfileCounters(binaries: []), runID: "run", fallbackFolder: file)
+        XCTAssertEqual(recorder.manifest.problem?.hasPrefix("Couldn't create \(file.path)"), true)
+        XCTAssertTrue(recorder.notices.isEmpty)
     }
 
     func testAProfileThatCantBeWrittenIsTheManifestsProblem() throws {

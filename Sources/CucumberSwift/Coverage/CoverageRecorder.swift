@@ -106,6 +106,8 @@ final class CoverageRecorder {
     private var scenarios = [ScenarioRecord]()
     private var features = [FeatureRecord]()
     private var problem: String?
+    /// Why the run's folder isn't in the coverage folder that was asked for, when the files went to the fallback folder.
+    private let folderNotice: String?
     private let settings: CoverageSettings
     /// The code the scores measure, and how to work out which of it a scenario ran. Nil when no binary
     /// has a coverage map, as ``scoresProblem`` says.
@@ -161,16 +163,27 @@ final class CoverageRecorder {
     /// The run's folder, `run-<id>` inside `coverageFolder`, which this creates. With `removesEarlierRuns`,
     /// it first deletes the folders that earlier runs left there, as in the default coverage folder, which
     /// nothing else empties. A folder that you set may collect several runs to merge, and is left as it is.
+    /// A run that falls back to the fallback folder always deletes that folder's earlier runs, because
+    /// the folder is CucumberSwift's own.
     init(coverageFolder: URL,
          counters: ProfileCounters = .loaded(),
          settings: CoverageSettings = CoverageSettings(),
          runID: String = UUID().uuidString,
          startDate: Date = Date(),
-         removesEarlierRuns: Bool = false) {
+         removesEarlierRuns: Bool = false,
+         fallbackFolder: URL? = FileManager.default.temporaryDirectory.appendingPathComponent("_cucumberCoverage", isDirectory: true)) {
         if removesEarlierRuns {
             Self.removeRuns(in: coverageFolder, before: startDate)
         }
-        self.folder = coverageFolder.appendingPathComponent("run-\(runID)")
+        let made = Self.makeRunFolder(in: coverageFolder, runID: runID, fallback: fallbackFolder)
+        // The fallback folder is CucumberSwift's own, so a run that uses it deletes its earlier runs even when
+        // the folder that couldn't be made was one that you set. Nothing else empties it.
+        if made.notice != nil, let fallbackFolder {
+            Self.removeRuns(in: fallbackFolder, before: startDate)
+        }
+        self.folder = made.folder
+        self.problem = made.problem
+        self.folderNotice = made.notice
         self.runID = runID
         self.startDate = startDate
         self.counters = counters
@@ -180,11 +193,6 @@ final class CoverageRecorder {
         testBundleHoldsAllCode = !mapped.isEmpty && mapped.allSatisfy { $0.path.contains(".xctest/") }
         scoresProblem = settings.scoresOffReason
         measureCode(of: 0..<counters.binaries.count)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        } catch {
-            problem = "Couldn't create \(folder.path): \(error.localizedDescription)"
-        }
     }
 
     /// The environment to launch a process with, so that the code it runs is measured: `LLVM_PROFILE_FILE` set to a
@@ -495,7 +503,17 @@ extension CoverageRecorder {
 
     /// Why some code that the processes the tests launched ran isn't measured.
     var processProblems: [String] {
-        (processes?.problems ?? []) + [processesFolderProblem].compactMap { $0 }
+        (processes?.problems ?? []) + [processesFolderProblem, emptyProfilesNote].compactMap { $0 }
+    }
+
+    /// The folder for the raw profiles of the processes the tests launched, nil until one is registered.
+    var processProfilesFolder: URL? {
+        processes?.folder
+    }
+
+    /// What the reporter prints about where the files went, when the run's folder had to be made in the fallback folder.
+    var notices: [String] {
+        [folderNotice].compactMap { $0 }
     }
 }
 

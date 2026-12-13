@@ -35,6 +35,7 @@
 		21D35533366B221A3B6A85D0 /* MachFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E83E5C5ED87F20EA2F4F9ECF /* MachFile.swift */; };
 		229F876AC4C77C5E55DDD8A4 /* TestBundleFilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFA411F9AB540661BAE0415 /* TestBundleFilesTests.swift */; };
 		22A8213B548DAA379C6C8732 /* CucumberExpressionStepGenerationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EDD9A3CBACE4E1979CCEED8 /* CucumberExpressionStepGenerationTests.swift */; };
+		241AA437366A80BB63F0ADA4 /* InstrumentedApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B41A6A2870A23CF90557E29 /* InstrumentedApp.swift */; };
 		24A75AEEBA738F6BE416FF5C /* CucumberStepTest.m in Sources */ = {isa = PBXBuildFile; fileRef = DDF99C78CB4F562429CF2487 /* CucumberStepTest.m */; };
 		2748A4ED7ACBF4CDA22DC04A /* ReportFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE618725911A9587B6955609 /* ReportFileTests.swift */; };
 		29EFC81796EF2B9958D509C5 /* Errors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96BBE62FF265DFC714FF9EA0 /* Errors.swift */; };
@@ -70,6 +71,7 @@
 		4DAFF8BF88700FF41D6BBD71 /* StringExtensionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5982958F1E97117B42D9E939 /* StringExtensionsTests.swift */; };
 		4DE2718E6F5ADBE9D9B71E92 /* CoverageFlagsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3636536E4D34D35DCDBDFE0 /* CoverageFlagsTests.swift */; };
 		4DF974502FD17AEBD5518081 /* CoverageFlags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674A7D8EE59FF16CE9236560 /* CoverageFlags.swift */; };
+		502486B29504E92C5A5B99B7 /* CoverageRecorder+Folder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20CF4852209FF6BB790C5C20 /* CoverageRecorder+Folder.swift */; };
 		51C59B3DC7E0E396A5AD7A69 /* ReportParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C865E2FDA6BE8F96D61E3E78 /* ReportParityTests.swift */; };
 		52D30C9D3ECF22F0EB69DCFF /* CucumberSwiftExpressions in Frameworks */ = {isa = PBXBuildFile; productRef = 5D4269165E26EED1E36999F8 /* CucumberSwiftExpressions */; };
 		52FF63B1194A3EB84813F805 /* VerboseReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B356E47594FD1FB60B48AAED /* VerboseReporter.swift */; };
@@ -110,6 +112,7 @@
 		77410F4C3ECFAA83DEA446CA /* StepKeywordLanguageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B7D2C61BF46E431E78CE145 /* StepKeywordLanguageTests.swift */; };
 		77CB7A905ABF48CB23EB9DF9 /* TableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 409E110CAE7DC4BBCD9A50DA /* TableTests.swift */; };
 		7897544F599C7E201AF7381A /* ProcessProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D19DAD60B1024C2D54C3D59 /* ProcessProfiles.swift */; };
+		7903103A306E7EF2267EED66 /* CoverageFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 819B561E6A4321B3CC575A53 /* CoverageFallbackTests.swift */; };
 		79402EFFA296F356FD73556E /* Languages.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1AB12509F1C5B1BA356ED24 /* Languages.swift */; };
 		79F283AFD904F44B71ADB6FE /* MightEqualOperatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81A88E41DDD343049CA6970 /* MightEqualOperatorTests.swift */; };
 		7A8947F876323F92020B9311 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7DC264A5553551E1D8FBB53B /* XCTest.framework */; };
@@ -193,6 +196,7 @@
 		DB858CA7419399013562B297 /* Lexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9429E744A8289D27041F659 /* Lexer.swift */; };
 		DC4169C60D2ACEE3CC643B43 /* StepNodeContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45F283022A47C730FD152D0A /* StepNodeContent.swift */; };
 		DEAC98386542689D730631D9 /* MacroStepGenerationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B86EEDD33346C1DD6D2D74B /* MacroStepGenerationTests.swift */; };
+		DEFABA9AE4AA4CD402A50930 /* InstrumentedAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C29B87F4D392821565DF41F5 /* InstrumentedAppTests.swift */; };
 		E00263D7C34A872002540F26 /* CucumberSwift.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F5678F78BBF5D312EE942F07 /* CucumberSwift.framework */; };
 		E10546FDAB80CCB963406CA9 /* CucumberSwiftConsumerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 773F463B113B1BBB6A9F93F5 /* CucumberSwiftConsumerTests.swift */; };
 		E1E1A294B890F9C5FB25FDB9 /* DuplicateStepDefinition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F0C284D7333521C49F93910 /* DuplicateStepDefinition.swift */; };
@@ -314,11 +318,13 @@
 		1A61873CC13CDA29724B585F /* FeatureDSL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureDSL.swift; sourceTree = "<group>"; };
 		1DD544C032479A582CD2F0DF /* DocstringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocstringTests.swift; sourceTree = "<group>"; };
 		1EDABCBC861D11AD3E422012 /* DSLBackgroundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSLBackgroundTests.swift; sourceTree = "<group>"; };
+		20CF4852209FF6BB790C5C20 /* CoverageRecorder+Folder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CoverageRecorder+Folder.swift"; sourceTree = "<group>"; };
 		2324AB83B082A9E31C20DB97 /* ScenarioState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenarioState.swift; sourceTree = "<group>"; };
 		27A4629AADAE67C860A203C2 /* Locked.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Locked.swift; sourceTree = "<group>"; };
 		28B76CF44C2A8ACE0C03F295 /* AmbiguousStepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmbiguousStepTests.swift; sourceTree = "<group>"; };
 		28DACBFA3E45CE73235B8ED3 /* UndefinedStepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndefinedStepTests.swift; sourceTree = "<group>"; };
 		2ADF912DAC05C2E2AFA648EB /* AsyncStepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncStepTests.swift; sourceTree = "<group>"; };
+		2B41A6A2870A23CF90557E29 /* InstrumentedApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstrumentedApp.swift; sourceTree = "<group>"; };
 		2C6AD0750E2501E709CA8DD2 /* GeneratedStepDefinitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedStepDefinitions.swift; sourceTree = "<group>"; };
 		2CFD515A4F176B7208088254 /* AnchoredExpressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnchoredExpressionTests.swift; sourceTree = "<group>"; };
 		2D19DAD60B1024C2D54C3D59 /* ProcessProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessProfiles.swift; sourceTree = "<group>"; };
@@ -401,6 +407,7 @@
 		7DC264A5553551E1D8FBB53B /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = Platforms/iPhoneOS.platform/Developer/Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR; };
 		7E6A4ED0E3F31B73FC4A0EEF /* CucumberSwift.docc */ = {isa = PBXFileReference; lastKnownFileType = folder.documentationcatalog; path = CucumberSwift.docc; sourceTree = "<group>"; };
 		7FD957A565ADF0989A4B9BA3 /* Language.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Language.swift; sourceTree = "<group>"; };
+		819B561E6A4321B3CC575A53 /* CoverageFallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverageFallbackTests.swift; sourceTree = "<group>"; };
 		81C1E001FC5CE0030885CF60 /* ErrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorTests.swift; sourceTree = "<group>"; };
 		82B747D40F36E5268D8E82DD /* SendableTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendableTests.swift; sourceTree = "<group>"; };
 		83CA2CC6CA8D6D70A051F167 /* NameHash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NameHash.swift; sourceTree = "<group>"; };
@@ -458,6 +465,7 @@
 		BE716D4307D80176A0335D18 /* FeatureHook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureHook.swift; sourceTree = "<group>"; };
 		BF86700289175265C30DF623 /* CoverageReportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverageReportTests.swift; sourceTree = "<group>"; };
 		BFBE77C853A64DDD82D224F4 /* ScenarioRuns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenarioRuns.swift; sourceTree = "<group>"; };
+		C29B87F4D392821565DF41F5 /* InstrumentedAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstrumentedAppTests.swift; sourceTree = "<group>"; };
 		C455AF279815B0232F592257 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		C561525D2B301CE4F3889741 /* StringReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringReader.swift; sourceTree = "<group>"; };
 		C703E4EA2036DBAF96097ED7 /* TestCaseGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestCaseGenerator.swift; sourceTree = "<group>"; };
@@ -688,6 +696,7 @@
 		63F40628CF3A4F4ABCC2154C /* Coverage */ = {
 			isa = PBXGroup;
 			children = (
+				819B561E6A4321B3CC575A53 /* CoverageFallbackTests.swift */,
 				D3636536E4D34D35DCDBDFE0 /* CoverageFlagsTests.swift */,
 				CC46D1F8D6D0D09695A09468 /* CoverageIssuesTests.swift */,
 				B310733F5834F9EA7F1A005A /* CoverageMapTests.swift */,
@@ -701,6 +710,7 @@
 				A9FE7CBBE8189F3A40697BF6 /* CoverageScoresTests.swift */,
 				F01A3D475590D9E503B78374 /* CoverageScoreTestsTests.swift */,
 				DEAFD150406F4302B5B97893 /* FeatureURICases.swift */,
+				C29B87F4D392821565DF41F5 /* InstrumentedAppTests.swift */,
 				988E36BFBDD62FF99FCE60A9 /* MutationAwareRedundancyTests.swift */,
 				111B03937F66BCBABA28D7DB /* MutationFindingsTests.swift */,
 				88BD56B92A6BBF893D3C900E /* MutationReporterTests.swift */,
@@ -873,12 +883,14 @@
 				37510ABA05781351CD49BD83 /* CoverageMap.swift */,
 				9318D6A974ECC94B85BBF4E1 /* CoverageMerge.swift */,
 				72CF567985A3C07CE34D23CD /* CoverageRecorder.swift */,
+				20CF4852209FF6BB790C5C20 /* CoverageRecorder+Folder.swift */,
 				9B20E40A0E449F1D9A261AA5 /* CoverageRecorder+Mutation.swift */,
 				3917E2C831E4342155350C14 /* CoverageReport.swift */,
 				D7E02F89F7B231D392C6EA4F /* CoverageReporter.swift */,
 				CB58253B25C6B6E8FC697500 /* CoverageScores.swift */,
 				18AB47FEC3294369E8D42C8B /* CoverageScores+Redundancy.swift */,
 				3A930E74B417411FE5DF6D6C /* CoverageSettings.swift */,
+				2B41A6A2870A23CF90557E29 /* InstrumentedApp.swift */,
 				E83E5C5ED87F20EA2F4F9ECF /* MachFile.swift */,
 				15FB1702F4ED79EB0A68EF9E /* MutationFindings.swift */,
 				18D36FDABB156D233364CECD /* MutationReport.swift */,
@@ -1279,6 +1291,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7903103A306E7EF2267EED66 /* CoverageFallbackTests.swift in Sources */,
 				4DE2718E6F5ADBE9D9B71E92 /* CoverageFlagsTests.swift in Sources */,
 				C116D3692B2FE11897696100 /* CoverageIssuesTests.swift in Sources */,
 				CE8CB379026665774BE6199D /* CoverageMapTests.swift in Sources */,
@@ -1292,6 +1305,7 @@
 				7BF47A859E257D880C440FA8 /* CoverageScoreTestsTests.swift in Sources */,
 				BF88B52723079AEF3FD93B1D /* CoverageScoresTests.swift in Sources */,
 				1A778F4D3560F7A0392427F5 /* FeatureURICases.swift in Sources */,
+				DEFABA9AE4AA4CD402A50930 /* InstrumentedAppTests.swift in Sources */,
 				2B99036F7D12CE2989226124 /* MutationAwareRedundancyTests.swift in Sources */,
 				6EE3EA6A19B6D0DACF6AEC67 /* MutationFindingsTests.swift in Sources */,
 				068F3E7EC4EA9DFE20094A60 /* MutationReporterTests.swift in Sources */,
@@ -1373,6 +1387,7 @@
 				38E5398EAC0929D1E262A40D /* CoverageManifest.swift in Sources */,
 				F37324E4A8CCEE653064532C /* CoverageMap.swift in Sources */,
 				AB5088286DDCEDDA17B7AB88 /* CoverageMerge.swift in Sources */,
+				502486B29504E92C5A5B99B7 /* CoverageRecorder+Folder.swift in Sources */,
 				4084C3A62E8860476E25E4DC /* CoverageRecorder+Mutation.swift in Sources */,
 				BA944A8AFB051AFE435F5664 /* CoverageRecorder.swift in Sources */,
 				75DF01D520CA5CCCCB40B59C /* CoverageReport.swift in Sources */,
@@ -1380,6 +1395,7 @@
 				8521AFDC4894BF58ACDFE71A /* CoverageScores+Redundancy.swift in Sources */,
 				EE3449FA21985276BB5E6164 /* CoverageScores.swift in Sources */,
 				FA2C196721AF057964C5B3C4 /* CoverageSettings.swift in Sources */,
+				241AA437366A80BB63F0ADA4 /* InstrumentedApp.swift in Sources */,
 				21D35533366B221A3B6A85D0 /* MachFile.swift in Sources */,
 				DAD628FCA7672CBA804D0139 /* MutationFindings.swift in Sources */,
 				85557D2A401D0E3345FED4CA /* MutationReport.swift in Sources */,

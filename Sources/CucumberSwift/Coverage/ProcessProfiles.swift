@@ -81,6 +81,8 @@ private final class ProfileFile {
     private var next = 0
     /// The file's size when the raw profile at ``next`` was incomplete, or -1.
     private var incompleteAt = -1
+    /// The file's size when it ended with a raw profile that the runtime hadn't finished writing, or nil when it didn't.
+    var incompleteSize: Int? { incompleteAt >= 0 ? incompleteAt : nil }
 
     /// The file isn't kept open between reads, so that a run that launches many processes doesn't use a
     /// descriptor for each of them.
@@ -122,6 +124,11 @@ private final class ProfileFile {
             return []
         }
         let size = Int(info.st_size)
+        // A file that the runtime created and hasn't written to yet.
+        if size == 0, next == 0 {
+            incompleteAt = 0
+            return []
+        }
         // A raw profile that was incomplete at this size is not read again until the file grows.
         guard size > next, size != incompleteAt, let bytes = read(at: next, count: size - next) else { return [] }
         let base = next
@@ -146,6 +153,19 @@ private final class ProfileFile {
                     if offset > bytes.count { break }
                     next = base + offset
                 }
+            }
+            // The runtime may have written only part of a header, which the loop above doesn't enter.
+            if incompleteAt < 0, offset + 8 <= bytes.count, offset + RawProfile.headerSize > bytes.count,
+               bytes.loadUnaligned(fromByteOffset: offset, as: UInt64.self) == RawProfile.magic {
+                incompleteAt = size
+            }
+            // A file that is shorter than the magic number, as the runtime creates it before it writes the header.
+            if base == 0, bytes.count < 8 { incompleteAt = size }
+            // Part of the magic number at the next page boundary, after a raw profile that is complete.
+            let tail = bytes.count - offset
+            if incompleteAt < 0, base > 0 || offset > 0, tail > 0, tail < 8,
+               (0..<tail).allSatisfy({ bytes[offset + $0] == UInt8(truncatingIfNeeded: RawProfile.magic >> (8 * UInt64($0))) }) {
+                incompleteAt = size
             }
         }
         return profiles
@@ -264,12 +284,15 @@ final class ProcessProfiles {
 
     /// The start of the problem that a raw profile matches no binary, which is removed once every one matches.
     private static let unreadableBaseline = "a process that the tests launched has counters that can't be read, so its code isn't scored"
+    private static let incompleteProfile = " is incomplete at"
     private static let missingBinary = "a process that the tests launched has a binary built with code coverage that isn't in"
 
     /// The folder the processes write their raw profiles in.
     let folder: URL
     /// Why some code in the processes isn't measured, each said once.
     private(set) var problems = [String]()
+    /// The problems about incomplete raw profiles, which the next reading replaces.
+    private var incompleteNotes = Set<String>()
     private let lock = NSLock()
     private var searchFolders = [URL]()
     private var files = [String: ProfileFile]()
@@ -297,7 +320,9 @@ final class ProcessProfiles {
 
     /// The folders CucumberSwift searches for the processes' binaries by default: those that hold the test bundle
     /// and the binaries loaded in the test process, and those that Xcode names in `__XCODE_BUILT_PRODUCTS_DIR_PATHS`.
-    static func buildFolders(binaries: [String], environment: [String: String] = ProcessInfo.processInfo.environment) -> [URL] {
+    static func buildFolders(binaries: [String],
+                             environment: [String: String] = ProcessInfo.processInfo.environment,
+                             mainBundlePath: String = Bundle.main.bundlePath) -> [URL] {
         var folders = [URL]()
         func add(_ url: URL) {
             let resolved = url.resolvingSymlinksInPath()
@@ -308,7 +333,7 @@ final class ProcessProfiles {
         }
         // The main bundle, such as a UI test runner, only when it is a bundle: `swift test` runs the tests with the
         // `xctest` tool, which is inside Xcode.
-        let main = Bundle.main.bundlePath
+        let main = mainBundlePath
         // The test bundles that are loaded count too, so that a test bundle built without code coverage still has its
         // folder searched, where a plugin that the tests launch with is built.
         let testBundles = Bundle.allBundles.map(\.bundlePath).filter { $0.hasSuffix(".xctest") }
@@ -320,7 +345,20 @@ final class ProcessProfiles {
             guard let bundle = components.firstIndex(where: { $0.hasSuffix(".xctest") || $0.hasSuffix(".app") }), bundle > 0 else { continue }
             add(URL(fileURLWithPath: "/" + components[1..<bundle].joined(separator: "/"), isDirectory: true))
         }
+        for folder in simulatorAppFolders(runner: main) { add(folder) }
         return folders
+    }
+
+    /// The folders of the other apps installed on the iOS Simulator that runs the UI test runner at `runner`. Xcode
+    /// installs the runner and the app under test in folders next to each other, such as
+    /// `Containers/Bundle/Application/<ID>/Greeter.app`, and builds neither in the products folder that the runner
+    /// is in.
+    static func simulatorAppFolders(runner: String) -> [URL] {
+        let installed = URL(fileURLWithPath: runner).deletingLastPathComponent().deletingLastPathComponent()
+        guard installed.path.hasSuffix("/Containers/Bundle/Application") else { return [] }
+        let own = URL(fileURLWithPath: runner).deletingLastPathComponent().resolvingSymlinksInPath()
+        let folders = (try? FileManager.default.contentsOfDirectory(at: installed, includingPropertiesForKeys: nil)) ?? []
+        return folders.map { $0.resolvingSymlinksInPath() }.filter { $0 != own }
     }
 
     init(folder: URL) {
@@ -398,6 +436,16 @@ final class ProcessProfiles {
         if unbaselined.isEmpty { problems.removeAll { $0 == Self.unreadableBaseline } }
         for file in files.values where file.unreadable {
             note("the file \(file.url.lastPathComponent) of a process that the tests launched can't be read, so its code isn't measured")
+        }
+        // Only the notes that this function made are removed, so that a path with the same words in another note stays.
+        problems.removeAll { incompleteNotes.contains($0) }
+        incompleteNotes = []
+        for file in files.values {
+            guard let size = file.incompleteSize else { continue }
+            let incomplete = "the file \(file.url.lastPathComponent) of a process that the tests launched ends with a raw profile that\(Self.incompleteProfile) \(size) bytes,"
+                + " so its code isn't measured"
+            incompleteNotes.insert(incomplete)
+            note(incomplete)
         }
     }
 

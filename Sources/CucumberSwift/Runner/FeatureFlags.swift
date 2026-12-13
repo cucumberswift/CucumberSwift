@@ -99,9 +99,9 @@ enum FeatureFlags {
     }
 
     /// Whether CucumberSwift measures each scenario's code coverage. With `auto`, when the test process
-    /// was built with code coverage.
+    /// was built with code coverage, or it is a UI test runner and the app it launches was.
     static var isCoverage: Bool {
-        coverageSetting ?? ProfileCounters.isInstrumented
+        coverageSetting ?? (ProfileCounters.isInstrumented || InstrumentedApp.isLaunchingInstrumentedApp)
     }
 
     /// Where the coverage files are written: the static variable, then `CUCUMBER_COVERAGE_PATH`. Nil when
@@ -253,8 +253,9 @@ extension Cucumber {
     /// writes a folder of its own in it. Without it the files go to `_cucumberCoverage` in the documents
     /// folder, which on a Simulator is inside the Simulator. Set this, or the environment variable
     /// `CUCUMBER_COVERAGE_PATH`, to a folder you can collect, such as one under the Mac's home folder, which
-    /// a Simulator reads as `SIMULATOR_HOST_HOME`. This variable, when set, wins over the environment
-    /// variable. Set it in your `StepImplementation`'s `setupSteps()`.
+    /// a Simulator reads as `SIMULATOR_HOST_HOME`. A macOS UI test runner is sandboxed and can't write there: it
+    /// writes to `_cucumberCoverage` in its temporary folder instead, and prints where. This variable, when set, wins
+    /// over the environment variable. Set it in your `StepImplementation`'s `setupSteps()`.
     public static var coveragePath: String? {
         get { FeatureFlags.stringStorage["coveragePath"] }
         set { FeatureFlags.stringStorage["coveragePath"] = newValue }

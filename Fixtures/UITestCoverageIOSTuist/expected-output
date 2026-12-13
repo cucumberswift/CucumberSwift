@@ -1,0 +1,4 @@
+# Lines `mise run test-fixtures` expects in this fixture's test output. CucumberSwift scored the Greeting feature,
+# whose code is in the app that the UI test launched, with no `Cucumber.coverage` in the step definitions (#632).
+CucumberSwift coverage: Greeting: 
+% of the code its scenarios ran

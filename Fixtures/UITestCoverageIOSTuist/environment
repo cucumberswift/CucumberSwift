@@ -1,0 +1,2 @@
+# The fixture is inside CucumberSwift's checkout, whose files CucumberSwift never measures, so this names the app's folder.
+CUCUMBER_COVERAGE_SOURCES=UITestCoverageIOSTuist/App

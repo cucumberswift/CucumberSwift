@@ -71,6 +71,7 @@ description = "Build and test every project in Fixtures/"
 # A Swift package fixture with expected-conversion is then converted with Convert to Gherkin Macros:
 # its report must have each line expected-conversion lists, and the converted tests must pass, with no
 # warnings from CucumberSwift either, and run as many tests as expected-tests lists. Its Swift files are put back as they were afterwards.
+# A Tuist fixture with an ad-hoc-signing file is built with ad-hoc signing, not unsigned, so that its UI test runner is sandboxed.
 # A Tuist fixture with a Proof.xctestplan runs it, instead of the scheme's default plan, when PROOF_RESULT_BUNDLE
 # names a path: the plan keeps every attachment, and the result bundle is saved at that path.
 # Folder names in Fixtures/ after the task's name run only those fixtures, such as
@@ -203,9 +204,13 @@ for fixture in Fixtures/*/; do
       rm -rf "$PROOF_RESULT_BUNDLE"
       set -- -testPlan Proof -resultBundlePath "$PROOF_RESULT_BUNDLE"
     fi
+    # A fixture with an ad-hoc-signing file is signed ad hoc, as a project is by default, so that a UI test runner gets the
+    # sandbox that Xcode gives it. The other fixtures aren't signed.
+    signing="CODE_SIGNING_ALLOWED=NO"
+    if [ -f "$fixture/ad-hoc-signing" ]; then signing="CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-"; fi
     # shellcheck disable=SC2086
     with_xcode env $xcodebuild_env .github/scripts/keep-package-resolved.sh xcodebuild test -project "$fixture/$name.xcodeproj" -scheme "$name" -destination "$destination" \
-      -derivedDataPath "$build" -skipMacroValidation CODE_SIGNING_ALLOWED=NO "$@" > "$log" 2>&1 || status=$?
+      -derivedDataPath "$build" -skipMacroValidation $signing "$@" > "$log" 2>&1 || status=$?
   fi
   cat "$log"
   # A forbidden-output file lists text that must not be in the output, such as the failure of a step that must not run.
