@@ -38,7 +38,7 @@ final class CoverageFallbackTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fallback.path).sorted(), ["run-new", "run-recent"])
     }
 
-    func testARunInTheFallbackFolderKeepsEarlierRunsOfAFolderThatWasAskedFor() throws {
+    func testARunThatFellBackFromAFolderThatWasAskedForDeletesTheFallbackFoldersOldRuns() throws {
         let fallback = folder.appendingPathComponent("fallback", isDirectory: true)
         let old = fallback.appendingPathComponent("run-old")
         try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
@@ -46,7 +46,7 @@ final class CoverageFallbackTests: XCTestCase {
                                               ofItemAtPath: old.path)
         _ = CoverageRecorder(coverageFolder: try makeBlockedFolder(), counters: ProfileCounters(binaries: []), runID: "new",
                              removesEarlierRuns: false, fallbackFolder: fallback)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fallback.path).sorted(), ["run-new", "run-old"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fallback.path).sorted(), ["run-new"])
     }
 
     func testTheReporterPrintsWhereTheFilesWentWhenTheCoverageFolderCantBeMade() throws {
