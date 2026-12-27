@@ -44,4 +44,18 @@ static Class<CucumberStepTestSupport> _Nullable CucumberStepTestSupport(void) {
     [super recordIssue:support ? [support locateIssue:issue inStepTest:self] : issue];
 }
 
++ (nullable NSException *)interruptionOf:(void (NS_NOESCAPE ^)(void))block {
+    @try {
+        block();
+    } @catch (NSException *exception) {
+        // XCTest's class for this is private, so it is known by its name. Were it renamed, the exception
+        // would go on to XCTest, which ends the test, as it does without this method.
+        if (![NSStringFromClass([exception class]) isEqualToString:@"_XCTestCaseInterruptionException"]) {
+            @throw;
+        }
+        return exception;
+    }
+    return nil;
+}
+
 @end

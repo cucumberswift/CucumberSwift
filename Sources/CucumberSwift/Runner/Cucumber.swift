@@ -164,6 +164,12 @@ import XCTest
         }
     }
 
+    /// Runs one hook. XCTest can end the test a hook records an expected failure in, as XCUITest does for an
+    /// app that fails to launch, so the hook ends there and the scenario goes on (#651): see `TestInterruption`.
+    func runHook(_ hook: () -> Void) {
+        TestInterruption.continuingAfterExpectedFailure(in: currentStep?.testCase ?? runningTestCase, hook)
+    }
+
     func setupBeforeHooksFor(_ step: Step) {
         if let feature = step.scenario?.feature,
            !hookedFeatures.contains(where: { $0 === feature }) {
@@ -179,7 +185,7 @@ import XCTest
             // its duration include them.
             scenario.startDate = Date()
             reporters.forEach { $0.didStart(scenario: scenario, at: scenario.startDate) }
-            beforeScenarioHooks.forEach { $0.hook(scenario) }
+            beforeScenarioHooks.forEach { hook in runHook { hook.hook(scenario) } }
         }
     }
 
@@ -187,7 +193,7 @@ import XCTest
         if let scenario = step.scenario,
            let lastScenarioStep = scenario.steps.last,
            lastScenarioStep === step {
-            Cucumber.shared.afterScenarioHooks.forEach { $0.hook(scenario) }
+            Cucumber.shared.afterScenarioHooks.forEach { hook in runHook { hook.hook(scenario) } }
             scenario.internalState.removeAll()
             let result: Reporter.Result = (scenario.steps.contains { $0.result == .failed || $0.result == .ambiguous }) ? .failed : .passed
             reporters.forEach { $0.didFinish(scenario: scenario,
@@ -213,7 +219,7 @@ import XCTest
     private func runFeatureHooks(_ hooks: [FeatureHook], for feature: Feature) {
         isRunningFeatureHooks = true
         defer { isRunningFeatureHooks = false }
-        hooks.forEach { $0.hook(feature) }
+        hooks.forEach { hook in runHook { hook.hook(feature) } }
     }
 
     /// Runs the feature's `AfterFeature` hooks and tells the reporters it finished. In a parallel run, only
