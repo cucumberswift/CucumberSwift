@@ -166,7 +166,8 @@ import XCTest
 
     /// Runs one hook. XCTest can end the test a hook records an expected failure in, as XCUITest does for an
     /// app that fails to launch, so the hook ends there and the scenario goes on (#651): see `TestInterruption`.
-    func runHook(_ hook: () -> Void) {
+    @discardableResult
+    func runHook(_ hook: () -> Void) -> Bool {
         TestInterruption.continuingAfterExpectedFailure(in: currentStep?.testCase ?? runningTestCase, hook)
     }
 

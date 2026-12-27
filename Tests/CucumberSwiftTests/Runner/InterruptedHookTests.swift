@@ -44,6 +44,15 @@ final class InterruptedHookTests: XCTestCase {
         AfterScenario { [self] _ in events.append("after scenario") }
     }
 
+    /// Forgets that the scenario ran, so that the next run of it starts afresh.
+    private func resetTheRun(of steps: [Step]) {
+        events = []
+        steps.forEach { $0.result = .undefined }
+        Cucumber.shared.hookedScenarios.removeAll()
+        Cucumber.shared.failedScenarios.removeAll()
+        ScenarioRuns.reset()
+    }
+
     /// Records an issue that ends the test, as XCUITest does when an app fails to launch.
     private func stall() throws {
         stalls += 1
@@ -109,15 +118,60 @@ final class InterruptedHookTests: XCTestCase {
         XCTAssertEqual(events, ["hook finished", "launch again"] + everyStep)
     }
 
-    /// An expected failure in a step ends that step, and the steps after it run.
+    /// An expected failure in a step ends that step, which passes as XCTest passes the test, and the steps after it run.
     func testAnExpectedStallInAStepEndsOnlyThatStep() throws {
         addAnItem = { test in
             test.events.append("I add an item")
             try? test.expectStall { try test.stall() }
             test.events.append("not reached")
         }
-        try runATestPerScenario()
-        XCTAssertEqual(events, everyStep)
+        let steps = try XCTUnwrap(Cucumber.shared.features.first?.scenarios.first?.steps)
+        for perStep in [true, false] {
+            resetTheRun(of: steps)
+            if perStep { try runATestPerStep() } else { try runATestPerScenario() }
+            let layout = perStep ? "a test per step" : "a test per scenario"
+            XCTAssertEqual(events, everyStep, "With \(layout)")
+            XCTAssertEqual(steps.map(\.result), [.passed, .passed, .passed], "With \(layout)")
+        }
+    }
+
+    /// An ordinary expected failure ends a test too when `continueAfterFailure` is off, which many UI suites set.
+    func testAnExpectedFailureWithContinueAfterFailureOffEndsOnlyTheHook() throws {
+        BeforeScenario { [self] _ in
+            let options = XCTExpectedFailure.Options()
+            options.isStrict = false
+            XCTExpectFailure("The cart can fail to empty", options: options) { XCTFail("The cart did not empty") }
+            events.append("not reached")
+        }
+        BeforeScenario { [self] _ in events.append("launch again") }
+        let steps = try XCTUnwrap(Cucumber.shared.features.first?.scenarios.first?.steps)
+        for perStep in [true, false] {
+            resetTheRun(of: steps)
+            Cucumber.overrideContinueTestingAfterFailure = false
+            continueAfterFailure = false
+            addTeardownBlock { [self] in
+                continueAfterFailure = true
+                Cucumber.overrideContinueTestingAfterFailure = nil
+            }
+            if perStep { try runATestPerStep() } else { try runATestPerScenario() }
+            let layout = perStep ? "a test per step" : "a test per scenario"
+            XCTAssertEqual(events, ["launch again"] + everyStep, "With \(layout)")
+            XCTAssertEqual(steps.map(\.result), [.passed, .passed, .passed], "With \(layout)")
+        }
+        continueAfterFailure = true
+    }
+
+    /// With no test to count a failure in, an interruption can't be told from one that fails the test, so it ends the test.
+    func testAnInterruptionWithNoTestCaseEndsTheTest() throws {
+        var reachedAfter = false
+        let exception = TestInterruption.interruption {
+            TestInterruption.continuingAfterExpectedFailure(in: nil) {
+                try? expectStall { try stall() }
+            }
+            reachedAfter = true
+        }
+        XCTAssertNotNil(exception)
+        XCTAssertFalse(reachedAfter)
     }
 
     /// A stall that fails the test ends the test, as XCTest raised: the hooks and steps after it don't run.

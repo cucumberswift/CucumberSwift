@@ -38,11 +38,14 @@ enum TestInterruption {
 
     /// Runs `body`, which XCTest may end with an exception because a failure was recorded in it. An expected
     /// failure doesn't fail the test, so `body` ending early is no reason to end the test: the work after it
-    /// goes on. A failure that fails the test still ends it, as XCTest raised: the exception is raised again.
-    static func continuingAfterExpectedFailure(in testCase: XCTestCase?, _ body: () -> Void) {
+    /// goes on, and this returns `true`. A failure that fails the test still ends it, as XCTest raised: the
+    /// exception is raised again. So is any interruption with no test to count its failures in.
+    @discardableResult
+    static func continuingAfterExpectedFailure(in testCase: XCTestCase?, _ body: () -> Void) -> Bool {
         let failureCount = Cucumber.failureCounter.snapshot
         let failuresBefore = failureCount(testCase)
-        guard let exception = interruption(of: body) else { return }
-        if failureCount(testCase) > failuresBefore { exception.raise() }
+        guard let exception = interruption(of: body) else { return false }
+        if testCase == nil || failureCount(testCase) > failuresBefore { exception.raise() }
+        return true
     }
 }

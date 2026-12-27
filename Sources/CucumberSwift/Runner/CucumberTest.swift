@@ -433,7 +433,7 @@ extension Step {
     /// Runs the step. One that throws `XCTSkip` skips its scenario: it and the steps after it don't run.
     fileprivate func runSkippingScenarioOnXCTSkip() {
         var skip: XCTSkip?
-        Cucumber.shared.runHook {
+        let interrupted = Cucumber.shared.runHook {
             Cucumber.failOnError(in: testCase) {
                 do {
                     try self.run()
@@ -441,6 +441,10 @@ extension Step {
                     skip = thrown
                 }
             }
+        }
+        // An expected failure ended the step early and XCTest passes it, so the report does too.
+        if interrupted && execute != nil && result != .failed && result != .ambiguous && result != .skipped {
+            result = .passed
         }
         if let skip = skip {
             recordSkip(skip)
