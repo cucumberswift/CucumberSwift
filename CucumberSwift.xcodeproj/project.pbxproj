@@ -72,6 +72,7 @@
 		4DE2718E6F5ADBE9D9B71E92 /* CoverageFlagsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3636536E4D34D35DCDBDFE0 /* CoverageFlagsTests.swift */; };
 		4DF974502FD17AEBD5518081 /* CoverageFlags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674A7D8EE59FF16CE9236560 /* CoverageFlags.swift */; };
 		502486B29504E92C5A5B99B7 /* CoverageRecorder+Folder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20CF4852209FF6BB790C5C20 /* CoverageRecorder+Folder.swift */; };
+		51995545B6B20E0CBA04C764 /* ExpectedFailureScopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1552508587E79A59738125E /* ExpectedFailureScopeTests.swift */; };
 		51C59B3DC7E0E396A5AD7A69 /* ReportParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C865E2FDA6BE8F96D61E3E78 /* ReportParityTests.swift */; };
 		52D30C9D3ECF22F0EB69DCFF /* CucumberSwiftExpressions in Frameworks */ = {isa = PBXBuildFile; productRef = 5D4269165E26EED1E36999F8 /* CucumberSwiftExpressions */; };
 		52FF63B1194A3EB84813F805 /* VerboseReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B356E47594FD1FB60B48AAED /* VerboseReporter.swift */; };
@@ -132,6 +133,7 @@
 		8728D3532389DBE9A17F74D1 /* StepFailureLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E75F552A5CAD45258EC3909 /* StepFailureLocationTests.swift */; };
 		87D45B5DE00C3DC4F9247BDC /* ParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4653CC61B70D4024CE614C44 /* ParserTests.swift */; };
 		88F314E8090C164E5B972A74 /* Scenario.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E9A5C50E6EFEF58ED875D57 /* Scenario.swift */; };
+		898E152B648B1825886C3EA7 /* TestInterruption.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7EFF27C134B3817604FF6F7 /* TestInterruption.swift */; };
 		8AB2A0AAEC88B8B0D25E3F13 /* Cucumber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA91D7A5477B4504A32B958 /* Cucumber.swift */; };
 		8B05AF836A0F51BD44AE1B49 /* DocstringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD544C032479A582CD2F0DF /* DocstringTests.swift */; };
 		8BC9768CA891E50D213628B9 /* ParallelFeatureHooksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9993FC6A94EF941F085B48B1 /* ParallelFeatureHooksTests.swift */; };
@@ -200,6 +202,7 @@
 		E00263D7C34A872002540F26 /* CucumberSwift.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F5678F78BBF5D312EE942F07 /* CucumberSwift.framework */; };
 		E10546FDAB80CCB963406CA9 /* CucumberSwiftConsumerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 773F463B113B1BBB6A9F93F5 /* CucumberSwiftConsumerTests.swift */; };
 		E1E1A294B890F9C5FB25FDB9 /* DuplicateStepDefinition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F0C284D7333521C49F93910 /* DuplicateStepDefinition.swift */; };
+		E2865E300933F6987E40A481 /* InterruptedHookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BE9E9F2ACE84FF99628A759 /* InterruptedHookTests.swift */; };
 		E36DE6011552787DF61454D7 /* StepImplementation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BB5321E29869AEB96319604 /* StepImplementation.swift */; };
 		E7C1CB40DB27F9A224A1EE39 /* Method.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32FF1041F8080A61C0009A26 /* Method.swift */; };
 		E87111400F64F7418FCF6E4E /* DSLScenarioOutline.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8EE8DF3A065A5AC4AC8AA5E /* DSLScenarioOutline.swift */; };
@@ -415,6 +418,7 @@
 		885A533EDAA54BB3AE5BB05B /* Step.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Step.swift; sourceTree = "<group>"; };
 		889AD6A99BE7F115DF7FAF53 /* Taggable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Taggable.swift; sourceTree = "<group>"; };
 		88BD56B92A6BBF893D3C900E /* MutationReporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MutationReporterTests.swift; sourceTree = "<group>"; };
+		8BE9E9F2ACE84FF99628A759 /* InterruptedHookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterruptedHookTests.swift; sourceTree = "<group>"; };
 		8CFA411F9AB540661BAE0415 /* TestBundleFilesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestBundleFilesTests.swift; sourceTree = "<group>"; };
 		8DAB9BC0497A374AE29C9D6A /* ClassNameString.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassNameString.swift; sourceTree = "<group>"; };
 		8E1EB42E722B6F018907E184 /* .swiftlint.yml */ = {isa = PBXFileReference; lastKnownFileType = text.yaml; path = .swiftlint.yml; sourceTree = "<group>"; };
@@ -441,6 +445,7 @@
 		9E3C784871379B93AE0588ED /* BackgroundDSL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundDSL.swift; sourceTree = "<group>"; };
 		9E52601980C7745174D2DEF3 /* ReadableTestNameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadableTestNameTests.swift; sourceTree = "<group>"; };
 		A1468289F8DC67FAA8D3E667 /* Schema.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Schema.json; sourceTree = "<group>"; };
+		A1552508587E79A59738125E /* ExpectedFailureScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpectedFailureScopeTests.swift; sourceTree = "<group>"; };
 		A1E962B0C9F7773DEDD0D479 /* ScenarioHook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenarioHook.swift; sourceTree = "<group>"; };
 		A50D39CAA6DB98C72AEAC8D9 /* MisplacedStepDefinition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MisplacedStepDefinition.swift; sourceTree = "<group>"; };
 		A56EBD7742FB4912E0257019 /* ProcessProfilesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessProfilesTests.swift; sourceTree = "<group>"; };
@@ -459,6 +464,7 @@
 		B310733F5834F9EA7F1A005A /* CoverageMapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverageMapTests.swift; sourceTree = "<group>"; };
 		B356E47594FD1FB60B48AAED /* VerboseReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerboseReporter.swift; sourceTree = "<group>"; };
 		B721DE6B58992DA0F581AEF5 /* ItemCountWaitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemCountWaitTests.swift; sourceTree = "<group>"; };
+		B7EFF27C134B3817604FF6F7 /* TestInterruption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestInterruption.swift; sourceTree = "<group>"; };
 		B9233E6D52476E61D53F633A /* DuplicateStepDefinitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateStepDefinitionTests.swift; sourceTree = "<group>"; };
 		B9429E744A8289D27041F659 /* Lexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lexer.swift; sourceTree = "<group>"; };
 		BBDC4212509FAA0191193789 /* DSLScenarioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSLScenarioTests.swift; sourceTree = "<group>"; };
@@ -964,6 +970,7 @@
 				932DC90167770A7459AAB029 /* ScenarioTest.swift */,
 				9BB5321E29869AEB96319604 /* StepImplementation.swift */,
 				30EDFE8C5E74CC443320B00E /* StepTestCase.swift */,
+				B7EFF27C134B3817604FF6F7 /* TestInterruption.swift */,
 				A5E2A0F5A3377FF046984D39 /* TestObservation.swift */,
 			);
 			path = Runner;
@@ -978,8 +985,10 @@
 				2ADF912DAC05C2E2AFA648EB /* AsyncStepTests.swift */,
 				37572CD5D0DF08071F268FBC /* AttachTests.swift */,
 				B9233E6D52476E61D53F633A /* DuplicateStepDefinitionTests.swift */,
+				A1552508587E79A59738125E /* ExpectedFailureScopeTests.swift */,
 				D37DEF3781869D0B2555E6AF /* FeatureFlagsTests.swift */,
 				9B330B9C8309E062DC5F80CC /* HookTests.swift */,
+				8BE9E9F2ACE84FF99628A759 /* InterruptedHookTests.swift */,
 				086CE04A08240D7473E13F9E /* LockedTests.swift */,
 				9993FC6A94EF941F085B48B1 /* ParallelFeatureHooksTests.swift */,
 				5052E15E3DD22CE884AE1A0D /* ParallelTestingTests.swift */,
@@ -1353,8 +1362,10 @@
 				8F653CF2BE81F16AFD588809 /* AsyncStepTests.swift in Sources */,
 				8F0376227B4B758D624A1E27 /* AttachTests.swift in Sources */,
 				9A7176D0074FE65676AF7EB3 /* DuplicateStepDefinitionTests.swift in Sources */,
+				51995545B6B20E0CBA04C764 /* ExpectedFailureScopeTests.swift in Sources */,
 				2D72D4088AAD305BC6038BD7 /* FeatureFlagsTests.swift in Sources */,
 				A1F590874442D55A90B364C7 /* HookTests.swift in Sources */,
+				E2865E300933F6987E40A481 /* InterruptedHookTests.swift in Sources */,
 				AEBB98859745A1B9AF5D30AD /* LockedTests.swift in Sources */,
 				8BC9768CA891E50D213628B9 /* ParallelFeatureHooksTests.swift in Sources */,
 				ED73A523FA6CAFF7A6AF6898 /* ParallelTestingTests.swift in Sources */,
@@ -1489,6 +1500,7 @@
 				AA7DCF374F6B970AB1E4F3E9 /* ScenarioTest.swift in Sources */,
 				E36DE6011552787DF61454D7 /* StepImplementation.swift in Sources */,
 				9E946F7ED5679E4330379EAD /* StepTestCase.swift in Sources */,
+				898E152B648B1825886C3EA7 /* TestInterruption.swift in Sources */,
 				5E6BB303A08A1FCCD23F5011 /* TestObservation.swift in Sources */,
 				4A9CEDF1C16443FECD6DE693 /* StubGenerator+Features.swift in Sources */,
 				F3197F205CB9FBE1C79AD824 /* ClassNameString.swift in Sources */,

@@ -213,7 +213,7 @@ open class CucumberTest: XCTestCase {
             .forEach { step, testCase in
                 testCase.addTeardownBlock {
                     (step.executeInstance as? XCTestCase)?.tearDown()
-                    Cucumber.shared.afterStepHooks.forEach { $0.hook(step) }
+                    Cucumber.shared.runStepHooks(Cucumber.shared.afterStepHooks, for: step)
                     Cucumber.shared.setupAfterHooksFor(step)
                     step.endTime = Date()
                 }
@@ -409,7 +409,7 @@ extension Step {
             self.startTime = startTime
             Cucumber.shared.currentStep = self
             Cucumber.shared.setupBeforeHooksFor(self)
-            Cucumber.shared.beforeStepHooks.forEach { $0.hook(self) }
+            Cucumber.shared.runStepHooks(Cucumber.shared.beforeStepHooks, for: self)
 
             func runAndReport() {
                 Cucumber.shared.reporters.forEach { $0.didStart(step: self, at: startTime) }
@@ -433,12 +433,18 @@ extension Step {
     /// Runs the step. One that throws `XCTSkip` skips its scenario: it and the steps after it don't run.
     fileprivate func runSkippingScenarioOnXCTSkip() {
         var skip: XCTSkip?
-        Cucumber.failOnError(in: testCase) {
-            do {
-                try self.run()
-            } catch let thrown as XCTSkip {
-                skip = thrown
+        let interrupted = Cucumber.shared.runHook {
+            Cucumber.failOnError(in: testCase) {
+                do {
+                    try self.run()
+                } catch let thrown as XCTSkip {
+                    skip = thrown
+                }
             }
+        }
+        // An expected failure ended the step early and XCTest passes it, so the report does too.
+        if interrupted && execute != nil && result != .failed && result != .ambiguous && result != .skipped {
+            result = .passed
         }
         if let skip = skip {
             recordSkip(skip)
