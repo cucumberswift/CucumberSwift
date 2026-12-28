@@ -164,12 +164,11 @@ final class InterruptedHookTests: XCTestCase {
     /// With no test to count a failure in, an interruption can't be told from one that fails the test, so it ends the test.
     func testAnInterruptionWithNoTestCaseEndsTheTest() throws {
         var reachedAfter = false
-        let exception = TestInterruption.interruption {
-            TestInterruption.continuingAfterExpectedFailure(in: nil) {
-                try? expectStall { try stall() }
-            }
+        let stallWithNoTestCase = { [self] in
+            TestInterruption.continuingAfterExpectedFailure(in: nil) { try? expectStall { try stall() } }
             reachedAfter = true
         }
+        let exception = TestInterruption.interruption(of: stallWithNoTestCase)
         XCTAssertNotNil(exception)
         XCTAssertFalse(reachedAfter)
     }
@@ -185,5 +184,14 @@ final class InterruptedHookTests: XCTestCase {
 
         XCTAssertNotNil(TestInterruption.interruption(of: step.closure), "The test ends where it failed")
         XCTAssertEqual(events, [])
+    }
+
+    /// An exception that isn't XCTest ending a test goes on to XCTest, which fails the test for it.
+    func testAnotherExceptionIsNotCaught() {
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        XCTExpectFailure("An exception ends the test", options: options)
+        _ = TestInterruption.interruption { NSException(name: .genericException, reason: "Not an interruption", userInfo: nil).raise() }
+        XCTFail("Not reached: the exception ended the test")
     }
 }

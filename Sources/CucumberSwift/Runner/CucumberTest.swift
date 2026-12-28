@@ -213,7 +213,7 @@ open class CucumberTest: XCTestCase {
             .forEach { step, testCase in
                 testCase.addTeardownBlock {
                     (step.executeInstance as? XCTestCase)?.tearDown()
-                    Cucumber.shared.afterStepHooks.forEach { hook in Cucumber.shared.runHook { hook.hook(step) } }
+                    Cucumber.shared.runStepHooks(Cucumber.shared.afterStepHooks, for: step)
                     Cucumber.shared.setupAfterHooksFor(step)
                     step.endTime = Date()
                 }
@@ -409,7 +409,7 @@ extension Step {
             self.startTime = startTime
             Cucumber.shared.currentStep = self
             Cucumber.shared.setupBeforeHooksFor(self)
-            Cucumber.shared.beforeStepHooks.forEach { hook in Cucumber.shared.runHook { hook.hook(self) } }
+            Cucumber.shared.runStepHooks(Cucumber.shared.beforeStepHooks, for: self)
 
             func runAndReport() {
                 Cucumber.shared.reporters.forEach { $0.didStart(step: self, at: startTime) }

@@ -171,6 +171,11 @@ import XCTest
         TestInterruption.continuingAfterExpectedFailure(in: currentStep?.testCase ?? runningTestCase, hook)
     }
 
+    /// Runs the step hooks for the step, each as `runHook` does.
+    func runStepHooks(_ hooks: [StepHook], for step: Step) {
+        hooks.forEach { hook in runHook { hook.hook(step) } }
+    }
+
     func setupBeforeHooksFor(_ step: Step) {
         if let feature = step.scenario?.feature,
            !hookedFeatures.contains(where: { $0 === feature }) {

@@ -27,10 +27,8 @@ enum TestInterruption {
             // The Xcode project compiles the Objective-C class into this framework, which can't import it.
             typealias Interruption = @convention(c) (AnyClass, Selector, () -> Void) -> NSException?
             let selector = NSSelectorFromString("interruptionOf:")
-            guard let method = class_getClassMethod(StepTestCase.superclass, selector) else {
-                body()
-                return nil
-            }
+            // Always there: the class is compiled into this framework with the method.
+            let method = class_getClassMethod(StepTestCase.superclass, selector).unsafelyUnwrapped
             return unsafeBitCast(method_getImplementation(method), to: Interruption.self)(StepTestCase.superclass, selector, body)
             #endif
         }
