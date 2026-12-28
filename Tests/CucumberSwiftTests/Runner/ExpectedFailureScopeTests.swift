@@ -104,7 +104,7 @@ final class ExpectedFailureScopeTests: XCTestCase {
         for layout in Self.layouts {
             try run(perStep: layout.perStep) {
                 stallInTheClosureForm()
-                BeforeScenario { [self] _ in XCTFail("A real failure in the next hook") }
+                BeforeScenario { _ in XCTFail("A real failure in the next hook") }
             }
             XCTAssertEqual(reason(of: "A real failure in the next hook"), Self.realReason, "With \(layout.name)")
             XCTAssertEqual(reason(of: "The launch stalled"), Self.stallReason, "With \(layout.name)")
@@ -114,7 +114,7 @@ final class ExpectedFailureScopeTests: XCTestCase {
     // And so is a failure in a later step.
     func testAFailureInALaterStepIsNotTakenByTheStallsExpectation() throws {
         for layout in Self.layouts {
-            try run(perStep: layout.perStep, steps: ["the cart holds it": { [self] in XCTFail("A real failure in a later step") }]) {
+            try run(perStep: layout.perStep, steps: ["the cart holds it": { XCTFail("A real failure in a later step") }]) {
                 stallInTheClosureForm()
             }
             XCTAssertEqual(reason(of: "A real failure in a later step"), Self.realReason, "With \(layout.name)")

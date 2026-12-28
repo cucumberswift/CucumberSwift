@@ -188,8 +188,9 @@ final class InterruptedHookTests: XCTestCase {
 
     /// An exception that isn't XCTest ending a test goes on to XCTest, which fails the test for it.
     func testAnotherExceptionIsNotCaught() {
+        // Strict, and for this exception only: were it swallowed, nothing would match, and the test would fail.
         let options = XCTExpectedFailure.Options()
-        options.isStrict = false
+        options.issueMatcher = { $0.compactDescription.contains("Not an interruption") }
         XCTExpectFailure("An exception ends the test", options: options)
         _ = TestInterruption.interruption { NSException(name: .genericException, reason: "Not an interruption", userInfo: nil).raise() }
         XCTFail("Not reached: the exception ended the test")
